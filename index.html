@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LCK 로스터 DB</title>
+<meta name="claude:search" content="LCK 스타일 20개 팀의 로스터 데이터베이스. 패왕조와 쟁패조로 나뉜 팀을 골라 1군 라인업, 2군·3군, 코칭스태프, 연봉과 계약을 보고, 전체 선수 표와 팀 비교 표로 정렬하고 거를 수 있다. 팀마다 색이 바뀌는 e스포츠 중계 그래픽 느낌의 화면.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+/* 방송 그래픽 톤: 패왕조 = 레드 사이드, 쟁패조 = 블루 사이드. 강조는 팀 화면의 선발 5인 라인업 하나. */
+:root {
+  --stage: #eef1f7;
+  --stage-2: #e3e8f2;
+  --panel: #ffffff;
+  --panel-2: #f4f6fb;
+  --line: #d5dbe8;
+  --ink: #121a2c;
+  --ink-2: #47536c;
+  --ink-3: #7a859c;
+  --red: #c8203a;
+  --blue: #1f5fe0;
+  --gold: #a7780d;
+  --gold-bg: #fbf0d2;
+  --warn: #b45309;
+  --scrim: rgba(13, 18, 32, .45);
+  --lift: 0 1px 0 rgba(18, 26, 44, .04), 0 8px 24px -12px rgba(18, 26, 44, .25);
+  --f-num: "Saira Condensed", "Arial Narrow", sans-serif;
+  --f-body: "Noto Sans KR", system-ui, -apple-system, "Malgun Gothic", sans-serif;
+  --slant: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --stage: #0d1220; --stage-2: #111829; --panel: #161d31; --panel-2: #1c2540; --line: #2a3554;
+  --ink: #eef2fb; --ink-2: #a8b3cc; --ink-3: #6f7b98;
+  --red: #e8384f; --blue: #3d7bff; --gold: #e8b84a; --gold-bg: #3a2f12; --warn: #f0a33a;
+  --scrim: rgba(4, 7, 14, .6);
+  --lift: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 12px 32px -16px rgba(0, 0, 0, .7);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --stage: #0d1220; --stage-2: #111829; --panel: #161d31; --panel-2: #1c2540; --line: #2a3554;
+  --ink: #eef2fb; --ink-2: #a8b3cc; --ink-3: #6f7b98;
+  --red: #e8384f; --blue: #3d7bff; --gold: #e8b84a; --gold-bg: #3a2f12; --warn: #f0a33a;
+  --scrim: rgba(4, 7, 14, .6);
+  --lift: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 12px 32px -16px rgba(0, 0, 0, .7);
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--stage); color: var(--ink); font: 400 14px/1.55 var(--f-body); }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1280px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.s-red { --side: var(--red); }
+.s-blue { --side: var(--blue); }
+/* 팀 색: JS가 --team(주색) · --team-2(보조색) · --on-team(주색 위 글자색)을 넣는다 */
+:root { --team: var(--ink-3); --team-2: var(--line); --on-team: #fff; }
+.team-c { --team-text: color-mix(in srgb, var(--team) 72%, var(--ink)); }
+body[data-view="teams"] { background: color-mix(in srgb, var(--team) 9%, var(--stage)); transition: background-color .3s; }
+.top { box-shadow: inset 0 -3px 0 var(--team); }
+
+/* ---------- 상단 ---------- */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 16px 24px; flex-wrap: wrap; padding-block: 10px; }
+.mark { display: flex; align-items: center; gap: 12px; }
+.mark b { font: 800 22px/1 var(--f-num); letter-spacing: .01em; padding: 6px 18px 5px; color: #fff; background: linear-gradient(90deg, var(--red) 0 50%, var(--blue) 50% 100%); clip-path: var(--slant); }
+.mark span { font-weight: 700; font-size: 16px; }
+.mark small { color: var(--ink-3); font-size: 12px; margin-left: 4px; font-weight: 400; }
+.tabs { display: flex; margin-left: auto; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 8px 18px; cursor: pointer; color: var(--ink-2); font-weight: 700; clip-path: var(--slant); }
+.tabs button:hover { color: var(--ink); background: var(--panel-2); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--stage); }
+
+main.wrap { padding-block: 20px 56px; display: grid; gap: 20px; }
+main.wrap > section { min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.sub { color: var(--ink-3); font-size: 12.5px; }
+
+/* ---------- 팀 선택: 레드 사이드 / 블루 사이드 ---------- */
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.side { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--side); border-radius: 4px; padding: 10px 12px 12px; }
+.side h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--side); display: flex; gap: 8px; align-items: baseline; }
+.side h2 span { color: var(--ink-3); font-weight: 400; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tile { border: 1px solid var(--line); background: var(--panel-2); border-radius: 3px; padding: 6px 8px 5px; cursor: pointer; text-align: left; min-width: 0; }
+.tile b::before { content: ""; display: inline-block; width: 7px; height: 14px; margin-right: 6px; vertical-align: -1px; background: var(--team); box-shadow: 0 0 0 1px color-mix(in srgb, var(--team-2) 70%, transparent); transform: skewX(-12deg); }
+.tile[aria-pressed="true"] b::before { background: var(--team-2); }
+.tile b { display: block; font: 700 20px/1 var(--f-num); }
+.tile span { display: block; font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.tile:hover { border-color: var(--team); }
+.tile[aria-pressed="true"] { background: var(--team); border-color: var(--team); color: var(--on-team); box-shadow: inset 0 -3px 0 var(--team-2); }
+.tile[aria-pressed="true"] span { color: inherit; opacity: .8; }
+
+/* ---------- 팀 배너 ---------- */
+.banner { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: end; padding: 22px 24px 20px 30px; }
+.banner::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 10px; background: linear-gradient(180deg, var(--team) 0 72%, var(--team-2) 72% 100%); }
+.banner { background: linear-gradient(100deg, color-mix(in srgb, var(--team) 14%, var(--panel)) 0%, var(--panel) 55%); }
+.emblem { display: inline-grid; place-items: center; min-width: 64px; height: 40px; padding: 0 16px; font: 800 24px/1 var(--f-num); background: var(--team); color: var(--on-team); clip-path: var(--slant); box-shadow: inset 0 -5px 0 var(--team-2); vertical-align: middle; margin-right: 12px; }
+.banner .ghost { position: absolute; right: -10px; top: -34px; font: 800 200px/1 var(--f-num); color: transparent; -webkit-text-stroke: 2px var(--team); opacity: .22; pointer-events: none; letter-spacing: -.02em; }
+.banner .grp { font-size: 13px; font-weight: 700; color: var(--side); }
+.banner h1 { margin: 2px 0 6px; font: 800 clamp(34px, 5vw, 54px)/1 var(--f-num); letter-spacing: .005em; text-wrap: balance; }
+.banner .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-2); font-size: 13px; }
+.stats { position: relative; display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.stat .l { font-size: 12px; color: var(--ink-3); }
+.stat .v { font: 700 28px/1.1 var(--f-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat .v small { font: 500 14px var(--f-body); color: var(--ink-3); margin-left: 2px; }
+
+/* ---------- 선발 5인 ---------- */
+.lineup-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 10px; }
+.lineup-head h2 { margin: 0; font: 800 15px/1 var(--f-body); padding: 7px 22px 6px 16px; background: var(--team); color: var(--on-team); clip-path: var(--slant); }
+.lineup { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.slot { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; text-align: left; padding: 14px 14px 12px; min-height: 300px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--team) 22%, var(--panel)) 0%, var(--panel) 62%); border-top: 3px solid var(--team); }
+.slot:hover { border-color: var(--team); }
+.slot .pos { display: flex; justify-content: space-between; align-items: center; font: 700 15px/1 var(--f-num); letter-spacing: .04em; color: var(--ink-2); }
+.slot .pos small { font: 500 12px var(--f-body); letter-spacing: 0; color: var(--ink-3); }
+.slot .ovr { font: 800 96px/.9 var(--f-num); margin: 14px 0 0 -3px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.slot .ovr.g95 { color: var(--gold); }
+.slot .ovr.g80 { color: var(--ink-2); }
+.slot .who { align-self: end; }
+.slot .nick { font: 800 30px/1 var(--f-num); transform: skewX(-8deg); transform-origin: left bottom; overflow-wrap: anywhere; }
+.slot .name { font-weight: 700; margin-top: 4px; }
+.slot .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.slot .facts dt { color: var(--ink-3); }
+.slot .facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.slot .exp { color: var(--warn); font-weight: 700; }
+.slot.vacant { cursor: default; place-content: center; text-align: center; color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 10px, var(--panel-2) 10px 20px); }
+.slot.vacant:hover { border-color: var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  .lineup.reveal .slot { animation: slotIn .42s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i) * 70ms); }
+  @keyframes slotIn { from { opacity: 0; transform: translateY(14px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+}
+
+/* ---------- 벤치 · 코칭스태프 ---------- */
+.below { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.box-h { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.box-h h3 { margin: 0; font-size: 15px; }
+.bench { width: 100%; border-collapse: collapse; }
+.bench td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.bench tr:last-child td { border-bottom: 0; }
+.bench tbody tr { cursor: pointer; }
+.bench tbody tr:hover td { background: var(--panel-2); }
+.bench .tier-row td { background: var(--panel-2); color: var(--ink-2); font-size: 12.5px; font-weight: 700; cursor: default; padding-block: 6px; }
+.bench td.r { padding-left: 18px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.staff { list-style: none; margin: 0; padding: 0; }
+.staff li { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.staff li:last-child { border-bottom: 0; }
+.staff .role { font-size: 12px; color: var(--team-text); font-weight: 700; }
+.staff .nm b { font: 700 19px/1.1 var(--f-num); margin-right: 6px; }
+.staff .o { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 700 26px/1 var(--f-num); }
+.staff .d { color: var(--ink-3); font-size: 12px; grid-column: 1 / -1; }
+
+/* ---------- 공용 조각 ---------- */
+.ptag { display: inline-block; min-width: 40px; text-align: center; font: 700 13px/1 var(--f-num); letter-spacing: .04em; padding: 4px 6px 3px; border-radius: 2px; background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
+.badge { display: inline-block; min-width: 36px; text-align: center; font: 800 18px/1 var(--f-num); padding: 4px 4px 3px; border-radius: 2px; font-variant-numeric: tabular-nums; }
+.badge.g95 { background: var(--gold-bg); color: var(--gold); }
+.badge.g90 { background: var(--ink); color: var(--stage); }
+.badge.g85 { background: color-mix(in srgb, var(--ink) 18%, transparent); color: var(--ink); }
+.badge.g80 { background: var(--panel-2); color: var(--ink-2); }
+.badge.g0 { background: transparent; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); }
+.gtag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--side); white-space: nowrap; }
+.gtag::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; background: var(--side); transform: skewX(-12deg); }
+.exp-flag { color: var(--warn); font-weight: 700; }
+.pnick { font: 700 17px/1 var(--f-num); }
+
+/* ---------- 전체 선수 · 팀 비교 표 ---------- */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.filters input, .filters select { border: 1px solid var(--line); background: var(--panel-2); border-radius: 3px; padding: 7px 10px; min-width: 0; }
+.filters input[type="search"] { flex: 1 1 200px; }
+.filters label { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+.count { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.seg { display: inline-flex; gap: 2px; }
+.seg button { border: 1px solid var(--line); background: var(--panel-2); padding: 6px 16px; cursor: pointer; color: var(--ink-2); font-weight: 700; clip-path: var(--slant); border: 0; }
+.seg button[aria-pressed="true"] { background: var(--side, var(--ink)); color: #fff; }
+.seg button[data-g=""][aria-pressed="true"] { background: var(--ink); color: var(--stage); }
+.tbl { overflow-x: auto; }
+.tbl table { width: 100%; border-collapse: collapse; min-width: 900px; }
+.tbl th { position: sticky; top: 0; background: var(--panel); text-align: left; font-size: 12px; color: var(--ink-3); padding: 10px; border-bottom: 1px solid var(--line); font-weight: 700; white-space: nowrap; cursor: pointer; user-select: none; }
+.tbl th[aria-sort="descending"]::after { content: " ▼"; color: var(--ink); }
+.tbl th[aria-sort="ascending"]::after { content: " ▲"; color: var(--ink); }
+.tbl th.n, .tbl td.n { text-align: right; }
+.tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td.n { font-variant-numeric: tabular-nums; }
+.tbl tbody tr { cursor: pointer; }
+.tbl tbody tr:hover td { background: var(--panel-2); }
+.tbl tr.grp td { background: var(--stage-2); font-weight: 700; cursor: default; font-size: 12.5px; color: var(--ink-2); }
+.cmp td.heat { text-align: center; }
+.cmp td.heat .sub { display: block; margin-top: 3px; font-size: 11.5px; }
+.cmp td.team { position: relative; padding-left: 16px; }
+.cmp td.team::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 5px; background: linear-gradient(180deg, var(--team) 0 70%, var(--team-2) 70%); }
+.cmp td.team b { font: 700 18px/1 var(--f-num); margin-right: 6px; }
+
+/* ---------- 선수 상세 ---------- */
+.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); background: var(--panel); z-index: 21; border-left: 6px solid var(--team); overflow-y: auto; padding: calc(20px + env(safe-area-inset-top, 0px)) max(22px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) 22px; display: grid; gap: 20px; align-content: start; }
+.drawer .x { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); border: 1px solid var(--line); background: var(--panel-2); border-radius: 3px; width: 34px; height: 34px; cursor: pointer; }
+.dh { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; align-items: end; padding-right: 40px; }
+.dh .ovr { grid-row: 1 / span 3; font: 800 84px/.85 var(--f-num); }
+.dh .ovr.g95 { color: var(--gold); }
+.dh .nick { font: 800 34px/1 var(--f-num); transform: skewX(-8deg); transform-origin: left bottom; }
+.dh .team { font-size: 13px; color: var(--team-text); font-weight: 700; }
+.dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+.dl dt { font-size: 12px; color: var(--ink-3); }
+.dl dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dl dd .sub { font-weight: 400; display: block; }
+.champs h4 { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12.5px; padding: 3px 10px; border-radius: 2px; background: var(--panel-2); border: 1px solid var(--line); }
+@media (prefers-reduced-motion: no-preference) { .drawer { animation: slide .2s ease-out; } @keyframes slide { from { transform: translateX(28px); opacity: .5; } } }
+
+/* ---------- 좁은 화면 ---------- */
+@media (max-width: 1000px) {
+  .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .below { grid-template-columns: minmax(0, 1fr); }
+  .lineup { grid-template-columns: repeat(5, minmax(180px, 1fr)); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
+  .slot { scroll-snap-align: start; }
+}
+@media (max-width: 760px) {
+  .top .wrap { gap: 10px; }
+  .tabs { margin-left: 0; width: 100%; }
+  .tabs button { flex: 1; padding-inline: 6px; }
+  .sides { grid-template-columns: minmax(0, 1fr); }
+  .tiles { display: flex; overflow-x: auto; padding-bottom: 4px; }
+  .tile { flex: none; width: 92px; }
+  .banner { grid-template-columns: 1fr; padding: 18px 16px 16px 22px; }
+  .banner .ghost { font-size: 130px; top: -18px; }
+  .stats { gap: 6px 20px; }
+  .stat .v { font-size: 24px; }
+  .lineup { grid-template-columns: 1fr; overflow: visible; gap: 6px; }
+  .slot { min-height: 0; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 0 12px; padding: 10px 12px; align-items: center; }
+  .slot .pos { grid-column: 1; grid-row: 1; }
+  .slot .pos small { display: none; }
+  .slot .ovr { grid-column: 1; grid-row: 2; font-size: 44px; margin: 4px 0 0; }
+  .slot .who { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .slot .nick { font-size: 24px; }
+  .slot .facts { grid-column: 3; grid-row: 1 / span 2; margin: 0; padding: 0; border: 0; grid-template-columns: auto; text-align: right; }
+  .slot .facts dt { display: none; }
+  .slot.vacant { display: block; padding: 18px; }
+  .dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bench td { padding-inline: 6px; }
+  .bench td.r { padding-left: 8px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="mark"><b>LCK</b><span>로스터 DB <small id="dbinfo"></small></span></div>
+    <nav class="tabs" role="tablist" aria-label="보기">
+      <button role="tab" data-view="teams" id="tab-teams">팀 로스터</button>
+      <button role="tab" data-view="players" id="tab-players">전체 선수</button>
+      <button role="tab" data-view="compare" id="tab-compare">팀 비교</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="view-teams"></section>
+  <section id="view-players" hidden></section>
+  <section id="view-compare" hidden></section>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="선수 상세"></aside>
+
+<script>
+const DB = [{"name":"NaJin LOTTE e-mFire","abbr":"NJL","group":"패왕조","fame":90,"fans":117000,"staff":[{"role":"감독","nick":"Edgar","name":"최우범","age":33,"until":2019,"ovr":88,"salary":60000,"salaryNote":null},{"role":"코치","nick":"SSONG","name":"김상수","age":29,"until":2020,"ovr":84,"salary":30000,"salaryNote":null},{"role":"코치","nick":"Irean","name":"허영철","age":29,"until":2018,"ovr":85,"salary":15000,"salaryNote":null},{"role":"코치","nick":"T0M","name":"임재현","age":23,"until":2018,"ovr":79,"salary":80000,"salaryNote":null},{"role":"2군 감독","nick":"Cain","name":"장누리","age":31,"until":2019,"ovr":81,"salary":35000,"salaryNote":null}],"players":[{"nick":"Smeb","name":"송경호","age":23,"until":2018,"ovr":98,"salary":70000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2013~2018","injury":"정상","champs":["레넥톤","쉬바나","리븐","이렐리아","쉔","나르","럼블","케넨","피오라","마오카이","일라오이","잭스","트런들","갱플랭크","라이즈","제이스","에코","뽀삐","블라디미르"]},{"nick":"Helper","name":"권영재","age":23,"until":2017,"ovr":84,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["럼블","쉔","마오카이","나르","레넥톤","뽀삐","케넨","에코"]},{"nick":"Peanut","name":"한왕호","age":20,"until":2019,"ovr":98,"salary":110000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2015~2019","injury":"정상","champs":["니달리","엘리스","리 신","올라프","렉사이","그라가스","킨드레드","바이","세주아니","신 짜오","그레이브즈","자르반 4세","렝가","카직스","헤카림","녹턴","누누"]},{"nick":"T0M","name":"임재현","age":23,"until":2018,"ovr":92,"salary":80000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["세주아니","자르반 4세","누누","우디르","그라가스","렉사이","리 신","엘리스","그레이브즈","니달리","킨드레드","올라프"]},{"nick":"Chieftain","name":"이재엽","age":18,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","엘리스","니달리","렉사이"]},{"nick":"Rookie","name":"송의진","age":21,"until":2018,"ovr":98,"salary":90000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2013~2018","injury":"정상","champs":["제드","아리","오리아나","르블랑","신드라","아지르","빅토르","라이즈","트위스티드 페이트","리산드라","코르키","카시오페아","제이스","에코","카르마","탈리야","말자하"]},{"nick":"RALO","name":"김찬호","age":24,"until":2017,"ovr":76,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["제드","야스오","카사딘","트위스티드 페이트","르블랑","피즈","빅토르","아리","신드라","제이스"]},{"nick":"PraY","name":"김종인","age":24,"until":2018,"ovr":97,"salary":100000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2012~2018","injury":"정상","champs":["이즈리얼","케이틀린","트위치","미스포츈","트리스타나","애쉬","루시안","징크스","칼리스타","진","시비르","바루스","코그모","코르키","베인"]},{"nick":"Chelly","name":"박승진","age":22,"until":2017,"ovr":76,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["루시안","칼리스타","코르키","시비르","이즈리얼","케이틀린","트리스타나","징크스"]},{"nick":"GorillA","name":"강범현","age":24,"until":2018,"ovr":97,"salary":35000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2013~2018","injury":"정상","champs":["레오나","룰루","소나","나미","쓰레쉬","알리스타","브라움","잔나","바드","탐 켄치","트런들","카르마","미스 포츈","자이라","모르가나","케넨","노틸러스","블리츠크랭크"]},{"nick":"Life","name":"김정민","age":18,"until":2017,"ovr":76,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["알리스타","쓰레쉬","레오나","브라움","바드","노틸러스","탐 켄치","트런들","케넨"]},{"nick":"Effort","name":"이상호","age":18,"until":2018,"ovr":69,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["쓰레쉬","알리스타","브라움","레오나"]}]},{"name":"Wanda Dragon X","abbr":"WRX","group":"패왕조","fame":80,"fans":83000,"staff":[{"role":"1군 감독","nick":"Hirai","name":"강동훈","age":36,"until":2019,"ovr":87,"salary":60000,"salaryNote":null},{"role":"1군 코치","nick":"Xero","name":"신혁","age":30,"until":2018,"ovr":81,"salary":30000,"salaryNote":null},{"role":"1군 코치","nick":"Spark","name":"강병률","age":29,"until":2018,"ovr":80,"salary":20000,"salaryNote":null},{"role":"CL 감독","nick":"GalB","name":"이주협","age":24,"until":2018,"ovr":77,"salary":20000,"salaryNote":null}],"players":[{"nick":"Ssumday","name":"김찬호","age":22,"until":2017,"ovr":97,"salary":180000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["문도 박사","라이즈","나르","이렐리아","피오라","마오카이","쉔","레넥톤","럼블","갱플랭크","일라오이","잭스","제이스","뽀삐","에코","케넨","갈리오","트런들"]},{"nick":"SoHwan","name":"김준영","age":22,"until":2017,"ovr":82,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["잭스","이렐리아","리븐","럼블","레넥톤","마오카이","케넨","제이스","피오라","나르","에코"]},{"nick":"Spirit","name":"이다윤","age":22,"until":2018,"ovr":95,"salary":170000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["렉사이","엘리스","자르반 4세","리 신","그라가스","이블린","누누","세주아니","녹턴","바이","그레이브즈","스카너","니달리","킨드레드","카직스","올라프","렝가"]},{"nick":"Pyosik","name":"홍창현","age":18,"until":2017,"ovr":78,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["킨드레드","니달리","그레이브즈","리 신","엘리스","그라가스","렉사이","올라프","자르반 4세","카직스"]},{"nick":"dade","name":"배어진","age":24,"until":2018,"ovr":96,"salary":130000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2012~2018","injury":"정상","champs":["제드","라이즈","트위스티드 페이트","제이스","다이애나","갈리오","직스","야스오","카사딘","빅토르","스웨인","오리아나","카시오페아","르블랑","아리","탈론","신드라"]},{"nick":"NighT","name":"나건우","age":24,"until":2017,"ovr":80,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","아지르","르블랑","빅토르","아리","신드라","라이즈","리산드라","트위스티드 페이트"]},{"nick":"Mystic","name":"진성준","age":23,"until":2017,"ovr":96,"salary":90000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2013~2017","injury":"정상","champs":["이즈리얼","그레이브즈","케이틀린","루시안","시비르","징크스","칼리스타","애쉬","진","바루스","트리스타나","코그모","트위치","베인","코르키"]},{"nick":"SamD","name":"이재훈","age":17,"until":2018,"ovr":66,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","시비르","루시안","케이틀린"]},{"nick":"BeryL","name":"조건희","age":21,"until":2017,"ovr":94,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2015~2017","injury":"정상","champs":["쓰레쉬","알리스타","애니","노틸러스","브라움","바드","레오나","판테온","탐 켄치","카르마","자이라","룰루","나미","잔나","모르가나","타릭","블리츠크랭크"]},{"nick":"Hoit","name":"류호성","age":19,"until":2017,"ovr":75,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["알리스타","쓰레쉬","노틸러스","브라움","바드","카르마"]}]},{"name":"Samsung Galaxy","abbr":"SSG","group":"패왕조","fame":99,"fans":216000,"staff":[{"role":"1군 감독","nick":"Homme","name":"윤성영","age":32,"until":2017,"ovr":94,"salary":40000,"salaryNote":null},{"role":"코치","nick":"HooN","name":"김남훈","age":30,"until":2017,"ovr":86,"salary":10000,"salaryNote":null},{"role":"코치","nick":"ZanDarC","name":"오창종","age":34,"until":2017,"ovr":89,"salary":10000,"salaryNote":null},{"role":"코치","nick":"ZergMaN","name":"박성준","age":34,"until":2017,"ovr":81,"salary":20000,"salaryNote":null}],"players":[{"nick":"Khan","name":"김동하","age":23,"until":2017,"ovr":98,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2013~2017","injury":"정상","champs":["제이스","잭스","피오라","나르","럼블","마오카이","뽀삐","노틸러스","일라오이","갱플랭크","레넥톤","케넨","에코","쉔","트런들","헤카림","리븐"]},{"nick":"Crazy","name":"김재희","age":22,"until":2017,"ovr":85,"salary":7000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["리븐","이렐리아","레넥톤","럼블","피오라","나르","갱플랭크","제이스","에코","케넨","마오카이"]},{"nick":"DanDy","name":"최인규","age":24,"until":2017,"ovr":98,"salary":130000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2012~2017","injury":"정상","champs":["리 신","녹턴","스카너","누누","렝가","자르반 4세","엘리스","바이","세주아니","렉사이","그라가스","그레이브즈","킨드레드","니달리","올라프","카직스","이블린","헤카림","자크"]},{"nick":"Tarzan","name":"이승용","age":19,"until":2019,"ovr":83,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2019","injury":"정상","champs":["리 신","엘리스","세주아니","올라프","그레이브즈","렉사이","그라가스","자르반 4세","킨드레드"]},{"nick":"Mowgli","name":"이재하","age":20,"until":2017,"ovr":78,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["엘리스","그라가스","리 신","렉사이","세주아니","킨드레드","자르반 4세","올라프","그레이브즈"]},{"nick":"Scout","name":"이예찬","age":20,"until":2020,"ovr":97,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2015~2020","injury":"정상","champs":["오리아나","아지르","르블랑","신드라","리산드라","트위스티드 페이트","라이즈","빅토르","아리","카시오페아","탈리야","제드","카사딘","에코","말자하","질리언","아우렐리온 솔"]},{"nick":"Tempt","name":"강명구","age":20,"until":2017,"ovr":82,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","빅토르","아리","신드라","르블랑","아지르","라이즈","카시오페아","리산드라"]},{"nick":"Sweet","name":"천정희","age":33,"until":2017,"ovr":66,"salary":2000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["오리아나","직스","애니비아","카서스","룰루","리산드라"]},{"nick":"imp","name":"구승빈","age":23,"until":2018,"ovr":97,"salary":180000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2012~2018","injury":"정상","champs":["케이틀린","시비르","트위치","코르키","베인","칼리스타","징크스","루시안","진","이즈리얼","애쉬","바루스","코그모","트리스타나","미스 포츈"]},{"nick":"Nuclear","name":"신정현","age":21,"until":2017,"ovr":84,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["트리스타나","코그모","베인","케이틀린","이즈리얼","시비르","칼리스타","루시안","애쉬","진","징크스","바루스"]},{"nick":"Alive","name":"노진욱","age":20,"until":2017,"ovr":82,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","칼리스타","바루스","코르키","루시안","진","케이틀린","애쉬","시비르"]},{"nick":"Mata","name":"조세형","age":24,"until":2019,"ovr":98,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2012~2019","injury":"정상","champs":["블리츠크랭크","룰루","레오나","알리스타","잔나","쓰레쉬","소나","브라움","브랜드","바드","탐 켄치","모르가나","트런들","카르마","나미","자이라","노틸러스","애니","타릭"]},{"nick":"SnowFlower","name":"노회종","age":21,"until":2017,"ovr":84,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","레오나","알리스타","바드","트런들","브라움","탐 켄치","노틸러스","카르마"]},{"nick":"Pure","name":"김진선","age":23,"until":2017,"ovr":73,"salary":2000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["쓰레쉬","잔나","알리스타","브라움","레오나","탐 켄치","노틸러스","바드"]}]},{"name":"Hyundai Genesis Magma Esports","abbr":"MGM","group":"패왕조","fame":87,"fans":133000,"staff":[{"role":"감독","nick":"TrAce","name":"여창동","age":29,"until":2017,"ovr":88,"salary":20000,"salaryNote":null},{"role":"코치","nick":"Zefa","name":"이재민","age":30,"until":2017,"ovr":86,"salary":15000,"salaryNote":null},{"role":"코치","nick":"Sonstar","name":"손승익","age":24,"until":2017,"ovr":83,"salary":10000,"salaryNote":null},{"role":"1군 전력분석관","nick":"Bibra","name":"김현식","age":30,"until":2018,"ovr":76,"salary":10000,"salaryNote":null},{"role":"CL 감독","nick":"Karam","name":"김가람","age":30,"until":2018,"ovr":85,"salary":10000,"salaryNote":null}],"players":[{"nick":"Flame","name":"이호종","age":26,"until":2017,"ovr":96,"salary":120000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2012~2017","injury":"정상","champs":["잭스","이렐리아","케넨","피오라","제이스","올라프","레넥톤","럼블","쉬바나","마오카이","말파이트","쉔","나르","노틸러스","갱플랭크","뽀삐","아트록스","라이즈","트런들","헤카림","블라디미르"]},{"nick":"Canna","name":"김창동","age":18,"until":2017,"ovr":76,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["제이스","나르","레넥톤","케넨","럼블","잭스","피오라","이렐리아","뽀삐"]},{"nick":"Police","name":"박형기","age":23,"until":2017,"ovr":74,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"TOP","contract":"2017","injury":"정상","champs":["제이스","케넨","나르","피오라","레넥톤","럼블"]},{"nick":"Swift","name":"백다훈","age":22,"until":2017,"ovr":94,"salary":100000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2013~2017","injury":"정상","champs":["리 신","엘리스","카직스","세주아니","렉사이","자르반 4세","바이","니달리","그레이브즈","킨드레드","그라가스","헤카림","올라프","녹턴"]},{"nick":"Cuzz","name":"문우찬","age":19,"until":2017,"ovr":80,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["렉사이","그라가스","니달리","리 신","엘리스","그레이브즈","카직스","세주아니","자크","자르반 4세"]},{"nick":"RoseThorn","name":"김태호","age":18,"until":2017,"ovr":66,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","자르반 4세","킨드레드","엘리스"]},{"nick":"PawN","name":"허원석","age":21,"until":2017,"ovr":97,"salary":70000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2013~2017","injury":"정상","champs":["제드","아리","카직스","아지르","직스","갈리오","벨코즈","빅토르","르블랑","오리아나","라이즈","리산드라","카시오페아","탈론","블라디미르","트위스티드 페이트","룰루","카사딘","코르키"]},{"nick":"Naehyun","name":"유내현","age":22,"until":2017,"ovr":82,"salary":7000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","라이즈","카시오페아","제이스","빅토르","아지르","신드라","리산드라","직스"]},{"nick":"Aria","name":"이가을","age":18,"until":2018,"ovr":68,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"MID","contract":"2017~2018","injury":"정상","champs":["아지르","아리","르블랑","오리아나"]},{"nick":"Ruler","name":"박재혁","age":20,"until":2018,"ovr":95,"salary":80000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2015~2018","injury":"정상","champs":["시비르","루시안","이즈리얼","코르키","칼리스타","징크스","트리스타나","애쉬","케이틀린","진","바루스","트위치","코그모","베인"]},{"nick":"Ggoggo","name":"고수진","age":28,"until":2017,"ovr":80,"salary":7000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["이즈리얼","시비르","코르키","트리스타나","케이틀린","칼리스타","애쉬","징크스"]},{"nick":"Cheoni","name":"조승모","age":17,"until":2018,"ovr":63,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["징크스","이즈리얼","루시안","진"]},{"nick":"CoreJJ","name":"조용인","age":24,"until":2017,"ovr":97,"salary":80000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2014~2017","injury":"정상","champs":["쓰레쉬","나미","룰루","잔나","브라움","레오나","타릭","알리스타","모르가나","바드","트런들","카르마","탐 켄치","자이라","미스 포츈","블리츠크랭크"]},{"nick":"GuGer","name":"김도엽","age":24,"until":2018,"ovr":83,"salary":8000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["쓰레쉬","브라움","알리스타","잔나","노틸러스","카르마","탐 켄치","레오나","나미"]},{"nick":"Nia","name":"우준성","age":18,"until":2017,"ovr":62,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017","injury":"정상","champs":["알리스타","레오나","노틸러스","카르마"]}]},{"name":"SK Telecom T1","abbr":"SKT","group":"패왕조","fame":98,"fans":237000,"staff":[{"role":"총감독","nick":"Polt","name":"최성훈","age":30,"until":2017,"ovr":83,"salary":7000,"salaryNote":null},{"role":"감독","nick":"kKoma","name":"김정균","age":33,"until":2017,"ovr":97,"salary":60000,"salaryNote":null},{"role":"코치","nick":"Fly","name":"김상철","age":31,"until":2017,"ovr":84,"salary":20000,"salaryNote":null},{"role":"코치","nick":"Comet","name":"임혜성","age":27,"until":2019,"ovr":84,"salary":15000,"salaryNote":null},{"role":"2군 감독","nick":"Stardust","name":"손석희","age":28,"until":2019,"ovr":82,"salary":10000,"salaryNote":null},{"role":"2군 코치","nick":"Gisepa","name":"강지문","age":28,"until":2019,"ovr":82,"salary":8000,"salaryNote":null},{"role":"아카데미 감독","nick":"Sayho","name":"박세호","age":23,"until":2018,"ovr":84,"salary":8000,"salaryNote":null}],"players":[{"nick":"Impact","name":"정언영","age":23,"until":2017,"ovr":98,"salary":120000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2013~2017","injury":"정상","champs":["잭스","쉔","레넥톤","말파이트","마오카이","나르","럼블","뽀삐","제이스","에코","케넨","트런들","노틸러스","갱플랭크"]},{"nick":"Thal","name":"박권혁","age":20,"until":2017,"ovr":75,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["트런들","갱플랭크","블라디미르","나르","이렐리아","레넥톤","잭스","피오라"]},{"nick":"Lonely","name":"한규준","age":18,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"TOP","contract":"2017~2018","injury":"정상","champs":["나르","마오카이","뽀삐","쉔"]},{"nick":"Clid","name":"김태민","age":19,"until":2018,"ovr":93,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2015~2018","injury":"정상","champs":["리 신","엘리스","자르반 4세","렉사이","니달리","그레이브즈","그라가스","올라프","킨드레드","헤카림"]},{"nick":"Moojin","name":"김무진","age":20,"until":2017,"ovr":80,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","엘리스","그라가스","그레이브즈","자르반 4세","렉사이","킨드레드","니달리","올라프"]},{"nick":"Seize","name":"김찬희","age":18,"until":2018,"ovr":66,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","엘리스","렉사이","그레이브즈"]},{"nick":"Faker","name":"이상혁","age":22,"until":2020,"ovr":100,"salary":350000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2013~2020","injury":"정상","champs":["니달리","아리","제드","라이즈","오리아나","그라가스","르블랑","아지르","룰루","카사딘","신드라","빅토르","트위스티드 페이트","카시오페아","리산드라","탈리야","에코","카르마","피즈","제이스","질리언","코르키"]},{"nick":"Gori","name":"김태우","age":18,"until":2017,"ovr":76,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["아칼리","르블랑","라이즈","아지르","빅토르","신드라","카시오페아","리산드라"]},{"nick":"Yuri","name":"차희민","age":18,"until":2018,"ovr":64,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"MID","contract":"2017~2018","injury":"정상","champs":["오리아나","빅토르","신드라","아리"]},{"nick":"Bang","name":"배준식","age":22,"until":2017,"ovr":98,"salary":150000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2012~2017","injury":"정상","champs":["이즈리얼","코그모","트리스타나","케이틀린","베인","시비르","칼리스타","루시안","진","애쉬","바루스","징크스","트위치","코르키","미스 포츈"]},{"nick":"Envyy","name":"이명준","age":18,"until":2017,"ovr":73,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","바루스","징크스","루시안","시비르","칼리스타","애쉬","진"]},{"nick":"Ice","name":"윤상훈","age":17,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","루시안","시비르","징크스"]},{"nick":"Piccaboo","name":"이종범","age":21,"until":2018,"ovr":94,"salary":70000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2013~2018","injury":"정상","champs":["알리스타","레오나","블리츠크랭크","쓰레쉬","바드","브라움","카르마","탐 켄치","노틸러스","모르가나"]},{"nick":"Wadid","name":"김배인","age":21,"until":2017,"ovr":84,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["브라움","탐 켄치","알리스타","쓰레쉬","잔나","바드","카르마","모르가나","룰루"]},{"nick":"Kuri","name":"최원영","age":18,"until":2018,"ovr":66,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["쓰레쉬","브라움","알리스타","탐 켄치"]}]},{"name":"SeolHaeWon Prince","abbr":"SP","group":"패왕조","fame":75,"fans":78000,"staff":[{"role":"감독","nick":"Bigfafa","name":"서민석","age":30,"until":2017,"ovr":85,"salary":30000,"salaryNote":null},{"role":"코치","nick":"Jc","name":"조아람","age":29,"until":2017,"ovr":79,"salary":10000,"salaryNote":null},{"role":"코치","nick":"Laden","name":"강병호","age":27,"until":2017,"ovr":76,"salary":10000,"salaryNote":null},{"role":"코치","nick":"ViOLet","name":"김동환","age":28,"until":2017,"ovr":77,"salary":10000,"salaryNote":null}],"players":[{"nick":"Looper","name":"장형석","age":25,"until":2017,"ovr":96,"salary":110000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017","injury":"정상","champs":["쉔","신지드","이렐리아","레넥톤","자크","마오카이","뽀삐","나르","노틸러스","에코","제이스","갱플랭크","럼블"]},{"nick":"Kingen","name":"황성훈","age":18,"until":2017,"ovr":83,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["럼블","피오라","레넥톤","나르","뽀삐","마오카이","제이스","갱플랭크"]},{"nick":"Bengi","name":"배성웅","age":25,"until":2018,"ovr":97,"salary":180000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","자르반 4세","자크","엘리스","바이","이블린","녹턴","마오카이","렉사이","그라가스","누누","킨드레드","그레이브즈","니달리","올라프","아무무"]},{"nick":"Ellim","name":"최엘림","age":18,"until":2017,"ovr":69,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","트런들","자르반 4세","올라프","엘리스","렉사이","그라가스"]},{"nick":"Easyhoon","name":"이지훈","age":26,"until":2017,"ovr":94,"salary":70000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","라이즈","직스","애니비아","아리","카서스","르블랑","아지르","리산드라","빅토르","신드라","카시오페아"]},{"nick":"EMENES","name":"장민수","age":17,"until":2018,"ovr":70,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017~2018","injury":"정상","champs":["르블랑","신드라","제이스","아리","야스오"]},{"nick":"Cpt Jack","name":"강형우","age":25,"until":2018,"ovr":94,"salary":140000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["코르키","이즈리얼","베인","코그모","케이틀린","바루스","루시안","트리스타나","징크스","시비르","애쉬","칼리스타","진","트위치"]},{"nick":"HyBriD","name":"이우진","age":19,"until":2017,"ovr":78,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["미스 포츈","이즈리얼","칼리스타","징크스","루시안","진","바루스","케이틀린"]},{"nick":"Lustboy","name":"함장식","age":24,"until":2017,"ovr":96,"salary":150000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["알리스타","잔나","소라카","쓰레쉬","나미","소나","룰루","브라움","타릭","애니","모르가나","바드","카르마","탐 켄치","자이라"]},{"nick":"Nova","name":"박찬호","age":21,"until":2017,"ovr":82,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["탐 켄치","브라움","알리스타","쓰레쉬","바드","카르마","노틸러스"]}]},{"name":"kt Rolster","abbr":"KT","group":"패왕조","fame":99,"fans":235000,"staff":[{"role":"감독","nick":"LeeJiHoon","name":"이지훈","age":39,"until":2018,"ovr":89,"salary":50000,"salaryNote":null},{"role":"코치","nick":"supreme","name":"최승민","age":33,"until":2018,"ovr":88,"salary":15000,"salaryNote":null}],"players":[{"nick":"MaRin","name":"장경환","age":27,"until":2017,"ovr":98,"salary":220000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["레넥톤","쉬바나","이렐리아","럼블","마오카이","나르","피오라","케넨","쉔","헤카림","갱플랭크","다리우스","피즈","문도 박사","그라가스","뽀삐"]},{"nick":"Roach","name":"김강희","age":19,"until":2018,"ovr":84,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017~2018","injury":"정상","champs":["레넥톤","이렐리아","럼블","나르","마오카이","쉔","사이온","뽀삐","갱플랭크"]},{"nick":"Score","name":"고동빈","age":26,"until":2019,"ovr":96,"salary":100000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2012~2019","injury":"정상","champs":["마오카이","스카너","그라가스","자르반 4세","누누","자크","렉사이","엘리스","킨드레드","니달리","리 신","그레이브즈","헤카림"]},{"nick":"Ryu","name":"류상욱","age":24,"until":2017,"ovr":96,"salary":60000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2012~2017","injury":"정상","champs":["트위스티드 페이트","라이즈","오리아나","아리","카서스","제드","피즈","그라가스","갈리오","벨코즈","아지르","빅토르","르블랑","리산드라","신드라","카시오페아","블라디미르","룰루"]},{"nick":"Piglet","name":"채광진","age":24,"until":2017,"ovr":96,"salary":120000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2013~2017","injury":"정상","champs":["베인","케이틀린","이즈리얼","코르키","시비르","루시안","칼리스타","진","트리스타나","코그모","트위치","바루스","애쉬"]},{"nick":"Leaper","name":"최기명","age":18,"until":2018,"ovr":61,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","애쉬","진"]},{"nick":"Wolf","name":"이재완","age":22,"until":2017,"ovr":96,"salary":170000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["알리스타","레오나","블리츠크랭크","소나","룰루","쓰레쉬","브라움","잔나","탐 켄치","카르마","나미","자이라","소라카","바드","모르가나"]},{"nick":"Wraith","name":"권지민","age":23,"until":2017,"ovr":93,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2014~2017","injury":"정상","champs":["쓰레쉬","알리스타","나미","잔나","브라움","레오나","모르가나","탐 켄치","트런들","노틸러스","카르마"]}]},{"name":"Hyundai Card Frost","abbr":"HDF","group":"패왕조","fame":100,"fans":275000,"staff":[{"role":"1군 감독","nick":"cCarter","name":"최병훈","age":34,"until":2017,"ovr":92,"salary":60000,"salaryNote":null},{"role":"1군 코치","nick":"CloudTemplar","name":"이현우","age":30,"until":2017,"ovr":86,"salary":7000,"salaryNote":null},{"role":"1군 코치","nick":"Pony","name":"임주완","age":26,"until":2017,"ovr":82,"salary":5000,"salaryNote":null},{"role":"CL 감독","nick":"M4sin","name":"강태수","age":29,"until":2017,"ovr":75,"salary":10000,"salaryNote":null}],"players":[{"nick":"GimGoon","name":"김한샘","age":23,"until":2017,"ovr":97,"salary":150000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2015~2017","injury":"정상","champs":["레넥톤","럼블","렝가","문도 박사","마오카이","쉔","이렐리아","잭스","나르","사이온","케넨","갱플랭크","피오라","뽀삐","제이스","다리우스","블라디미르","에코","트런들"]},{"nick":"DuDu","name":"이동주","age":17,"until":2018,"ovr":68,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017~2018","injury":"정상","champs":["제이스","레넥톤","나르","럼블"]},{"nick":"Ambition","name":"강찬용","age":26,"until":2017,"ovr":94,"salary":70000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","자르반 4세","엘리스","녹턴","렉사이","누누","마오카이","세주아니","그라가스","이블린","그레이브즈","킨드레드"]},{"nick":"Citrus","name":"변지웅","age":18,"until":2017,"ovr":63,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","엘리스","렉사이","그라가스"]},{"nick":"Doinb","name":"김태상","age":22,"until":2017,"ovr":98,"salary":90000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2013~2017","injury":"정상","champs":["라이즈","럼블","노틸러스","갈리오","직스","트위스티드 페이트","카르마","리산드라","빅토르","오리아나","카시오페아","신드라","아우렐리온 솔","탈리야","룰루","코르키"]},{"nick":"FATE","name":"유수혁","age":18,"until":2017,"ovr":77,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["르블랑","아지르","신드라","오리아나","라이즈","빅토르","아리","리산드라","탈리야","트위스티드 페이트"]},{"nick":"Deft","name":"김혁규","age":22,"until":2017,"ovr":99,"salary":140000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2013~2017","injury":"정상","champs":["이즈리얼","바루스","케이틀린","징크스","시비르","루시안","칼리스타","드레이븐","진","애쉬","트리스타나","코그모","트위치","코르키","베인","케넨","우르곳"]},{"nick":"Leo","name":"한겨레","age":18,"until":2017,"ovr":74,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["바루스","이즈리얼","칼리스타","시비르","애쉬","루시안","케이틀린","징크스","트리스타나"]},{"nick":"MadLife","name":"홍민기","age":26,"until":2018,"ovr":95,"salary":130000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2012~2018","injury":"정상","champs":["블리츠크랭크","알리스타","레오나","소나","잔나","쓰레쉬","룰루","브라움","모르가나","바드","탐 켄치","자이라","나미","카르마","노틸러스","트런들","타릭"]},{"nick":"Road","name":"윤한길","age":23,"until":2017,"ovr":75,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","바드","노틸러스","레오나","블리츠크랭크","탐 켄치","카르마","모르가나"]}]},{"name":"Hanwha Life Esports","abbr":"HLE","group":"패왕조","fame":67,"fans":75000,"staff":[{"role":"감독","nick":"Micro","name":"김목경","age":32,"until":2017,"ovr":85,"salary":40000,"salaryNote":null},{"role":"코치","nick":"MOKUZA","name":"김대웅","age":32,"until":2017,"ovr":82,"salary":25000,"salaryNote":null},{"role":"코치","nick":"Heart","name":"이관형","age":30,"until":2017,"ovr":81,"salary":20000,"salaryNote":null},{"role":"코치","nick":"Hermes","name":"김강환","age":26,"until":2017,"ovr":78,"salary":10000,"salaryNote":null}],"players":[{"nick":"CuVee","name":"이성진","age":22,"until":2017,"ovr":94,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2014~2017","injury":"정상","champs":["마오카이","럼블","케넨","나르","뽀삐","레넥톤","쉔","갱플랭크","에코","잭스","피오라","제이스","트런들"]},{"nick":"Lindarang","name":"허만흥","age":21,"until":2017,"ovr":83,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["나르","럼블","마오카이","레넥톤","쉔","피오라","에코","뽀삐","트런들","갱플랭크"]},{"nick":"inSec","name":"최인석","age":25,"until":2017,"ovr":95,"salary":160000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","녹턴","자르반 4세","자크","엘리스","바이","마오카이","노틸러스","렉사이","그라가스","니달리","그레이브즈","킨드레드","카직스","렝가"]},{"nick":"MightyBear","name":"김민수","age":23,"until":2017,"ovr":84,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017","injury":"정상","champs":["엘리스","그라가스","킨드레드","렉사이","그레이브즈","니달리","리 신","자르반 4세","올라프","세주아니"]},{"nick":"Natalie","name":"박근용","age":18,"until":2018,"ovr":61,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","엘리스","자르반 4세"]},{"nick":"KurO","name":"이서행","age":24,"until":2018,"ovr":96,"salary":170000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2018","injury":"정상","champs":["제드","르블랑","라이즈","신드라","직스","오리아나","빅토르","아지르","리산드라","룰루","카시오페아","아리","트위스티드 페이트","탈리야","갱플랭크","카르마"]},{"nick":"Lava","name":"김태훈","age":19,"until":2017,"ovr":78,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["오리아나","빅토르","신드라","아리","르블랑","아지르","라이즈","리산드라","코르키"]},{"nick":"Lupin","name":"백이준","age":23,"until":2017,"ovr":90,"salary":60000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017","injury":"정상","champs":["코르키","시비르","루시안","칼리스타","진","이즈리얼","애쉬","바루스","트리스타나"]},{"nick":"Viper","name":"박도현","age":18,"until":2018,"ovr":74,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","루시안","케이틀린","시비르","애쉬"]},{"nick":"Lehends","name":"손시우","age":20,"until":2017,"ovr":95,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2015~2017","injury":"정상","champs":["쓰레쉬","쉔","소라카","신지드","바드","카르마","알리스타","잔나","레오나","탐 켄치","모르가나","브라움","나미","룰루","자이라","타릭","블리츠크랭크","질리언"]},{"nick":"Key","name":"김한기","age":21,"until":2017,"ovr":84,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","모르가나","블리츠크랭크","레오나","바드","노틸러스","카르마","브라움","탐 켄치","자이라"]},{"nick":"Akia","name":"이용진","age":18,"until":2018,"ovr":63,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["브라움","알리스타","쓰레쉬"]}]},{"name":"CJ Storm","abbr":"CJ","group":"패왕조","fame":77,"fans":53000,"staff":[{"role":"1군 감독","nick":"VicaL","name":"김선묵","age":32,"until":2018,"ovr":85,"salary":30000,"salaryNote":null},{"role":"1군 코치","nick":"Kezman","name":"손대영","age":34,"until":2018,"ovr":83,"salary":30000,"salaryNote":null},{"role":"1군 코치","nick":"KIMDONGWOO","name":"김동우","age":37,"until":2018,"ovr":78,"salary":20000,"salaryNote":null}],"players":[{"nick":"Duke","name":"이호성","age":24,"until":2017,"ovr":95,"salary":160000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017","injury":"정상","champs":["쉬바나","레넥톤","잭스","쉔","마오카이","나르","럼블","피오라","갱플랭크","다리우스","노틸러스","뽀삐","에코","트런들","제이스","이렐리아","케넨"]},{"nick":"Photon","name":"경규태","age":17,"until":2018,"ovr":65,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017~2018","injury":"정상","champs":["제이스","레넥톤","나르","피오라"]},{"nick":"Chaser","name":"이상현","age":23,"until":2017,"ovr":91,"salary":7000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2013~2017","injury":"정상","champs":["리 신","엘리스","이블린","렉사이","니달리","바이","세주아니","킨드레드","그라가스","그레이브즈","올라프","헤카림","자르반 4세"]},{"nick":"Eve","name":"서준철","age":21,"until":2017,"ovr":73,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","엘리스","렉사이","그라가스","니달리","올라프"]},{"nick":"Bdd","name":"곽보성","age":19,"until":2017,"ovr":91,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2015~2017","injury":"정상","champs":["제드","아지르","신드라","오리아나","빅토르","카시오페아","라이즈","탈리야","리산드라","르블랑"]},{"nick":"Mask","name":"이상훈","age":18,"until":2017,"ovr":67,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","빅토르","신드라","아지르","아리"]},{"nick":"Arrow","name":"노동현","age":24,"until":2018,"ovr":93,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2012~2018","injury":"정상","champs":["코르키","이즈리얼","시비르","징크스","칼리스타","루시안","애쉬","베인","진","바루스","트위치","미스 포츈","코그모","트리스타나","케이틀린"]},{"nick":"Aiming","name":"김하람","age":18,"until":2017,"ovr":75,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","루시안","시비르","바루스","케이틀린","진","애쉬","징크스","칼리스타"]},{"nick":"Hachani","name":"하승찬","age":24,"until":2017,"ovr":90,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","바드","탐 켄치","노틸러스","레오나","트런들","자이라","카르마"]},{"nick":"Fixer","name":"정재우","age":23,"until":2017,"ovr":80,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["알리스타","쓰레쉬","잔나","애니","레오나","노틸러스","브라움","탐 켄치","카르마","바드"]}]},{"name":"Nongshim RedForce","abbr":"NS","group":"쟁패조","fame":64,"fans":52000,"staff":[{"role":"1군 감독","nick":"yongun","name":"박용운","age":39,"until":2018,"ovr":90,"salary":70000,"salaryNote":null},{"role":"코치","nick":"Cammly","name":"최원호","age":30,"until":2017,"ovr":79,"salary":15000,"salaryNote":null},{"role":"코치","nick":"Shine","name":"신동욱","age":24,"until":2018,"ovr":74,"salary":5000,"salaryNote":null}],"players":[{"nick":"Rich","name":"이재원","age":20,"until":2017,"ovr":92,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["아트록스","케넨","나르","레넥톤","잭스","마오카이","피오라","뽀삐","일라오이","갱플랭크","제이스"]},{"nick":"Chasy","name":"김동현","age":17,"until":2018,"ovr":66,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017~2018","injury":"정상","champs":["제이스","이렐리아","레넥톤","럼블"]},{"nick":"Rush","name":"이윤재","age":25,"until":2017,"ovr":90,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","니달리","엘리스","이블린","렉사이","그라가스","바이","그레이브즈","세주아니","킨드레드"]},{"nick":"Crash","name":"이동우","age":21,"until":2017,"ovr":83,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["렉사이","엘리스","그라가스","리 신","니달리","카직스","그레이브즈","세주아니"]},{"nick":"FeniX","name":"김재훈","age":23,"until":2017,"ovr":93,"salary":80000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2017","injury":"정상","champs":["아지르","카시오페아","빅토르","르블랑","오리아나","트위스티드 페이트","제이스","신드라","룰루","블라디미르","코르키","라이즈","리산드라"]},{"nick":"Yaharong","name":"이찬주","age":18,"until":2017,"ovr":73,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["신드라","아지르","르블랑","빅토르","오리아나","아리"]},{"nick":"Paragon","name":"최현일","age":23,"until":2017,"ovr":95,"salary":100000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","바루스","코르키","징크스","칼리스타","루시안","시비르","진","애쉬","케이틀린","베인"]},{"nick":"deokdam","name":"서대길","age":18,"until":2017,"ovr":74,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","징크스","케이틀린","바루스","진","애쉬","칼리스타"]},{"nick":"Lasha","name":"권민우","age":24,"until":2017,"ovr":94,"salary":60000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["알리스타","레오나","쓰레쉬","소나","룰루","나미","잔나","브라움","모르가나","탐 켄치","바드","브랜드","카르마"]},{"nick":"Kellin","name":"김형규","age":17,"until":2017,"ovr":80,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["레오나","쓰레쉬","알리스타","룰루","카르마","브라움","나미"]}]},{"name":"JinAir Greenwings","abbr":"JAG","group":"쟁패조","fame":50,"fans":26000,"staff":[{"role":"1군 감독","nick":"NoFe","name":"정노철","age":30,"until":2019,"ovr":89,"salary":50000,"salaryNote":null},{"role":"1군 코치","nick":"KangQui","name":"강승현","age":30,"until":2019,"ovr":86,"salary":50000,"salaryNote":null},{"role":"1군 코치","nick":"H.O.T-Forever","name":"강도경","age":37,"until":2018,"ovr":82,"salary":35000,"salaryNote":null},{"role":"2군 코치","nick":"JyKim","name":"김지영","age":26,"until":2017,"ovr":77,"salary":10000,"salaryNote":null}],"players":[{"nick":"Lilac","name":"전호진","age":26,"until":2017,"ovr":88,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["잭스","이렐리아","블라디미르","케넨","자르반 4세","쉔","자크","마오카이","갱플랭크","뽀삐","다리우스","에코","나르","노틸러스","트런들"]},{"nick":"Doran","name":"최현준","age":18,"until":2017,"ovr":77,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["나르","케넨","레넥톤","럼블","피오라","제이스","뽀삐","마오카이"]},{"nick":"Reignover","name":"김의진","age":23,"until":2017,"ovr":93,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2013~2017","injury":"정상","champs":["엘리스","리 신","자르반 4세","렉사이","올라프","킨드레드","그라가스","렝가","니달리","그레이브즈","세주아니"]},{"nick":"Croco","name":"김동범","age":18,"until":2017,"ovr":75,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","엘리스","그레이브즈","렉사이","니달리","올라프","그라가스","자르반 4세"]},{"nick":"Mickey","name":"손영민","age":21,"until":2017,"ovr":93,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2015~2017","injury":"정상","champs":["제드","아리","르블랑","피즈","카사딘","야스오","룰루","코르키","트위스티드 페이트","빅토르","신드라","라이즈","제이스","에코"]},{"nick":"Rather","name":"신형섭","age":22,"until":2017,"ovr":83,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["오리아나","빅토르","아지르","리산드라","라이즈","카시오페아","카르마","신드라","트위스티드 페이트"]},{"nick":"Teddy","name":"박진성","age":20,"until":2019,"ovr":96,"salary":130000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2015~2019","injury":"정상","champs":["이즈리얼","루시안","시비르","코그모","징크스","칼리스타","바루스","케이틀린","트리스타나","베인","진","애쉬","트위치","코르키"]},{"nick":"Zenit","name":"전태권","age":18,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["루시안","이즈리얼","칼리스타","진"]},{"nick":"TusiN","name":"박종익","age":23,"until":2017,"ovr":92,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["레오나","알리스타","노틸러스","쓰레쉬","바드","탐 켄치","브라움","블리츠크랭크","모르가나","카르마"]},{"nick":"Jun","name":"윤세준","age":18,"until":2017,"ovr":73,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","노틸러스","잔나","탐 켄치","나미","카르마"]}]},{"name":"Com2uS Shine","abbr":"C2S","group":"쟁패조","fame":62,"fans":55000,"staff":[{"role":"감독","nick":"Reach","name":"박정석","age":35,"until":2018,"ovr":87,"salary":25000,"salaryNote":null},{"role":"코치","nick":"viNylCat","name":"채우철","age":33,"until":2018,"ovr":76,"salary":10000,"salaryNote":null}],"players":[{"nick":"MakNooN","name":"윤하운","age":27,"until":2017,"ovr":92,"salary":100000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017","injury":"정상","champs":["올라프","잭스","블라디미르","케넨","피오라","쉔","제이스","이렐리아","니달리","럼블","레넥톤","말파이트","나르","갱플랭크","에코","다리우스"]},{"nick":"Rascal","name":"김광희","age":21,"until":2017,"ovr":81,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["레넥톤","나르","마오카이","쉔","케넨","뽀삐","제이스","잭스","그라가스","럼블"]},{"nick":"H0R0","name":"조재환","age":22,"until":2017,"ovr":96,"salary":140000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","자르반 4세","녹턴","바이","세주아니","누누","그라가스","렝가","엘리스","렉사이","니달리","올라프","그레이브즈"]},{"nick":"Punch","name":"손민혁","age":20,"until":2017,"ovr":79,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["그라가스","렉사이","엘리스","리 신","세주아니","그레이브즈","자르반 4세","올라프","누누"]},{"nick":"Peach","name":"이민규","age":18,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","렉사이","엘리스","자르반 4세"]},{"nick":"Crown","name":"이민호","age":23,"until":2017,"ovr":95,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2013~2017","injury":"정상","champs":["빅토르","아지르","오리아나","신드라","카시오페아","바루스","리산드라","라이즈","트위스티드 페이트","아리","르블랑"]},{"nick":"Blanc","name":"진성민","age":23,"until":2017,"ovr":83,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["트위스티드 페이트","빅토르","아지르","오리아나","리산드라","신드라","카르마","질리언","라이즈"]},{"nick":"Ghost","name":"장용준","age":19,"until":2018,"ovr":94,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2015~2018","injury":"정상","champs":["시비르","이즈리얼","코르키","케이틀린","바루스","징크스","진","애쉬","루시안","트리스타나"]},{"nick":"Trigger","name":"김의주","age":18,"until":2018,"ovr":64,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","루시안","징크스","시비르"]},{"nick":"Zero","name":"윤경섭","age":22,"until":2017,"ovr":95,"salary":25000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2012~2017","injury":"정상","champs":["쓰레쉬","나미","잔나","알리스타","브라움","룰루","탐 켄치","바드","레오나","모르가나","카르마"]}]},{"name":"Griffin","abbr":"GRF","group":"쟁패조","fame":52,"fans":27000,"staff":[{"role":"감독","nick":"OnAir","name":"강현종","age":38,"until":2018,"ovr":89,"salary":70000,"salaryNote":null},{"role":"코치","nick":"Hiro","name":"이우석","age":30,"until":2018,"ovr":82,"salary":30000,"salaryNote":null}],"players":[{"nick":"Shy","name":"박상면","age":27,"until":2017,"ovr":90,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017","injury":"정상","champs":["잭스","이렐리아","자르반 4세","신지드","케넨","블라디미르","쉔","레넥톤","말파이트","마오카이","갱플랭크","나르","럼블","트런들"]},{"nick":"Sw0rd","name":"최성원","age":21,"until":2017,"ovr":87,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["나르","제이스","사이온","쉔","럼블","마오카이","초가스","문도 박사","에코"]},{"nick":"Mimic","name":"민주성","age":23,"until":2017,"ovr":78,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"TOP","contract":"2017","injury":"정상","champs":["나르","리산드라","럼블","마오카이","뽀삐","피오라","쉔"]},{"nick":"Trick","name":"김강윤","age":23,"until":2017,"ovr":94,"salary":85000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","엘리스","카직스","이블린","렉사이","니달리","킨드레드","그라가스","올라프","헤카림"]},{"nick":"Kanavi","name":"서진혁","age":18,"until":2017,"ovr":72,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["니달리","리 신","그레이브즈","킨드레드","렉사이"]},{"nick":"Arthur","name":"박미르","age":18,"until":2017,"ovr":71,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","엘리스","니달리","자르반 4세","올라프"]},{"nick":"Chovy","name":"정지훈","age":17,"until":2017,"ovr":95,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["카시오페아","라이즈","이렐리아","빅토르","아리","리산드라","오리아나","신드라","탈리야","야스오"]},{"nick":"Ace","name":"김지훈","age":23,"until":2017,"ovr":80,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["제라스","카사딘","카서스","아지르","빅토르"]},{"nick":"Edge","name":"이호성","age":21,"until":2017,"ovr":79,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"MID","contract":"2017","injury":"정상","champs":["아지르","오리아나","빅토르","르블랑","라이즈","신드라","리산드라","룰루","바루스","럭스"]},{"nick":"Ohq","name":"오규민","age":22,"until":2017,"ovr":90,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017","injury":"정상","champs":["베인","트위치","루시안","칼리스타","시비르","케이틀린","이즈리얼","애쉬","진"]},{"nick":"Veritas","name":"김경민","age":23,"until":2017,"ovr":78,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["시비르","루시안","칼리스타","코르키","이즈리얼","케이틀린","애쉬","진"]},{"nick":"SSol","name":"서진솔","age":20,"until":2017,"ovr":80,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"BOT","contract":"2017","injury":"정상","champs":["이즈리얼","루시안","트리스타나","베인","코르키","징크스","칼리스타","시비르","진"]},{"nick":"Olleh","name":"김주성","age":24,"until":2017,"ovr":90,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","레오나","브라움","모르가나","애니","바드","카르마","트런들","룰루"]},{"nick":"Asper","name":"김태기","age":18,"until":2017,"ovr":72,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["브라움","알리스타","쓰레쉬","레오나","카르마","나미","탐 켄치"]},{"nick":"Harp","name":"이지융","age":17,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["쓰레쉬","알리스타","노틸러스","레오나"]}]},{"name":"Afreeca Freecs","abbr":"AF","group":"쟁패조","fame":75,"fans":62000,"staff":[{"role":"1군 감독","nick":"cvMax","name":"김대호","age":28,"until":2018,"ovr":87,"salary":50000,"salaryNote":null},{"role":"코치","nick":"Sim","name":"심성수","age":32,"until":2017,"ovr":77,"salary":15000,"salaryNote":null},{"role":"CL 감독","nick":"Acorn","name":"최천주","age":28,"until":2017,"ovr":83,"salary":5000,"salaryNote":null}],"players":[{"nick":"TheShy","name":"강승록","age":19,"until":2018,"ovr":97,"salary":80000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2014~2018","injury":"정상","champs":["리븐","야스오","제이스","니달리","피오라","갱플랭크","나르","케넨","마오카이","에코","레넥톤","럼블","블라디미르","잭스","이렐리아","퀸"]},{"nick":"kfo","name":"박정훈","age":22,"until":2017,"ovr":84,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["나르","레넥톤","이렐리아","피오라","럼블","제이스","에코","뽀삐"]},{"nick":"Haru","name":"강민승","age":20,"until":2018,"ovr":91,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2015~2018","injury":"정상","champs":["리 신","엘리스","렉사이","렝가","니달리","그라가스","그레이브즈","킨드레드","바이","올라프","자르반 4세","카직스","헤카림"]},{"nick":"Dread","name":"이진혁","age":18,"until":2017,"ovr":75,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","엘리스","그레이브즈","렉사이","니달리","올라프","자르반 4세","렝가","카직스","그라가스"]},{"nick":"Dopa","name":"정상길","age":25,"until":2018,"ovr":97,"salary":130000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2014~2018","injury":"정상","champs":["트위스티드 페이트","오리아나","카사딘","라이즈","빅토르","신드라","리산드라","코르키","아지르","피즈","카시오페아","아리","르블랑","탈리야"]},{"nick":"Sky","name":"김하늘","age":20,"until":2017,"ovr":80,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","룰루","트위스티드 페이트","빅토르","아지르"]},{"nick":"Sangyoon","name":"권상윤","age":23,"until":2017,"ovr":90,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017","injury":"정상","champs":["애쉬","이즈리얼","코그모","시비르","바루스","칼리스타","루시안","진","케이틀린","트리스타나","징크스","트위치"]},{"nick":"Noah","name":"오현택","age":17,"until":2018,"ovr":64,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["이즈리얼","루시안","케이틀린"]},{"nick":"IgNar","name":"이동근","age":22,"until":2017,"ovr":92,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2013~2017","injury":"정상","champs":["쓰레쉬","레오나","블리츠크랭크","알리스타","바드","브라움","노틸러스","탐 켄치","모르가나","카르마","자이라","트런들","애니","케넨"]},{"nick":"Zzus","name":"장준수","age":20,"until":2017,"ovr":83,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","레오나","브라움","노틸러스","바드","탐 켄치","카르마"]}]},{"name":"Fredit BRION","abbr":"BRO","group":"쟁패조","fame":48,"fans":33000,"staff":[{"role":"1군 감독","nick":"H-Dragon","name":"한상용","age":38,"until":2017,"ovr":82,"salary":25000,"salaryNote":null},{"role":"코치","nick":"Noex","name":"정제승","age":28,"until":2017,"ovr":80,"salary":15000,"salaryNote":null},{"role":"CL 감독","nick":"Saroo","name":"이종원","age":27,"until":2017,"ovr":80,"salary":10000,"salaryNote":null},{"role":"CL 코치","nick":"Rahui","name":"고광표","age":28,"until":2017,"ovr":77,"salary":7000,"salaryNote":null}],"players":[{"nick":"Untara","name":"박의진","age":22,"until":2017,"ovr":87,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017","injury":"정상","champs":["마오카이","럼블","나르","레넥톤","쉔","케넨","룰루","뽀삐","에코","자르반 4세","잭스","트런들"]},{"nick":"Morgan","name":"박루한","age":17,"until":2017,"ovr":78,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["레넥톤","그라가스","나르","뽀삐","쉔","마오카이","럼블"]},{"nick":"UmTi","name":"엄성현","age":19,"until":2017,"ovr":85,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","렉사이","엘리스","그라가스","킨드레드","카직스","그레이브즈","자르반 4세","올라프"]},{"nick":"Bless","name":"최현웅","age":22,"until":2017,"ovr":77,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017","injury":"정상","champs":["니달리","엘리스","리 신","렉사이","그레이브즈","그라가스","킨드레드","올라프","카직스"]},{"nick":"Nagne","name":"김상문","age":24,"until":2017,"ovr":88,"salary":35000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["오리아나","트위스티드 페이트","아리","그라가스","벨코즈","신드라","빅토르","아지르","르블랑","라이즈","카시오페아"]},{"nick":"Ucal","name":"손우현","age":17,"until":2018,"ovr":72,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017~2018","injury":"정상","champs":["아지르","신드라","라이즈","탈리야","야스오"]},{"nick":"Hena","name":"박증환","age":19,"until":2017,"ovr":90,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["베인","이즈리얼","시비르","애쉬","루시안","칼리스타","진","바루스","케이틀린","징크스","트위치"]},{"nick":"MaHa","name":"오현식","age":23,"until":2017,"ovr":81,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["시비르","애쉬","코르키","이즈리얼","루시안","칼리스타","진","바루스"]},{"nick":"MaFa","name":"원상연","age":26,"until":2017,"ovr":89,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["소나","룰루","블리츠크랭크","잔나","피들스틱","쓰레쉬","자이라","나미","브라움","알리스타","탐 켄치","바드","카르마","모르가나"]},{"nick":"Jelly","name":"손호경","age":21,"until":2017,"ovr":76,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["브라움","알리스타","쓰레쉬","잔나","나미","노틸러스","탐 켄치","레오나","카르마","바드"]}]},{"name":"Ever8 Winners","abbr":"WNS","group":"쟁패조","fame":37,"fans":12000,"staff":[{"role":"감독","nick":"Ping9","name":"류재건","age":28,"until":2017,"ovr":75,"salary":10000,"salaryNote":null},{"role":"코치","nick":"Dragon","name":"이준용","age":22,"until":2017,"ovr":73,"salary":7000,"salaryNote":null}],"players":[{"nick":"Kiin","name":"김기인","age":19,"until":2019,"ovr":93,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2017~2019","injury":"정상","champs":["나르","케넨","갱플랭크","쉔","레넥톤","제이스","피오라","뽀삐","에코","럼블"]},{"nick":"HiRit","name":"신태민","age":20,"until":2017,"ovr":74,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["제이스","레넥톤","나르","피오라","잭스","이렐리아","럼블","갱플랭크"]},{"nick":"LirA","name":"남태유","age":23,"until":2018,"ovr":89,"salary":30000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2016~2018","injury":"정상","champs":["리 신","카직스","엘리스","자르반 4세","니달리","그레이브즈","렉사이","그라가스","올라프"]},{"nick":"Malrang","name":"김근성","age":18,"until":2017,"ovr":76,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","그라가스","엘리스","자르반 4세","렉사이","자크","올라프"]},{"nick":"Athena","name":"강하운","age":23,"until":2017,"ovr":87,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["아지르","빅토르","르블랑","리산드라","코르키","오리아나","라이즈","탈리야","신드라"]},{"nick":"Cepted","name":"박위림","age":21,"until":2017,"ovr":83,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["신드라","카시오페아","오리아나","빅토르","제라스","제이스","바루스"]},{"nick":"Fury","name":"이진용","age":23,"until":2018,"ovr":91,"salary":60000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017~2018","injury":"정상","champs":["루시안","시비르","칼리스타","이즈리얼","케이틀린","애쉬","진","트리스타나"]},{"nick":"Route","name":"문검수","age":19,"until":2017,"ovr":76,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","루시안","시비르","칼리스타","코르키","케이틀린","애쉬","진"]},{"nick":"Chei","name":"최선호","age":22,"until":2018,"ovr":90,"salary":60000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["쓰레쉬","알리스타","룰루","브라움","바드","트런들","카르마","노틸러스"]},{"nick":"Totoro","name":"은종섭","age":22,"until":2017,"ovr":82,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["알리스타","브라움","쓰레쉬","탐 켄치","노틸러스","잔나","카르마","트런들","타릭"]}]},{"name":"DAMWON Gaming","abbr":"DWG","group":"쟁패조","fame":36,"fans":12000,"staff":[{"role":"1군 감독","nick":"Hell","name":"권재환","age":28,"until":2018,"ovr":84,"salary":20000,"salaryNote":null},{"role":"코치","nick":"LJ","name":"강대희","age":30,"until":2017,"ovr":79,"salary":10000,"salaryNote":null}],"players":[{"nick":"Innox","name":"지언혁","age":23,"until":2017,"ovr":86,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["라이즈","니달리","룰루","레넥톤","럼블","이렐리아","다리우스","일라오이","노틸러스","뽀삐","에코","나르","제이스","케넨"]},{"nick":"Nuguri","name":"장하권","age":19,"until":2019,"ovr":70,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017~2019","injury":"정상","champs":["제이스","블라디미르","케넨","갱플랭크","라이즈","피오라","럼블","나르"]},{"nick":"SeongHwan","name":"윤성환","age":21,"until":2017,"ovr":85,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["엘리스","자르반 4세","렉사이","그라가스","리 신","바이","니달리","그레이브즈","카직스","올라프"]},{"nick":"Canyon","name":"김건부","age":17,"until":2019,"ovr":67,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017~2019","injury":"정상","champs":["니달리","리 신","그레이브즈","엘리스","킨드레드","렉사이","카직스","그라가스"]},{"nick":"Fly","name":"송용준","age":22,"until":2017,"ovr":92,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2017","injury":"정상","champs":["아리","오리아나","빅토르","룰루","질리언","카사딘","르블랑","라이즈","아지르","아우렐리온 솔","리산드라","신드라","트위스티드 페이트","탈리야"]},{"nick":"ShowMaker","name":"허수","age":18,"until":2019,"ovr":74,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017~2019","injury":"정상","champs":["르블랑","신드라","빅토르","트위스티드 페이트","아지르","카타리나","라이즈","아리","카시오페아"]},{"nick":"LokeN","name":"이동욱","age":20,"until":2017,"ovr":93,"salary":15000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["칼리스타","시비르","코르키","루시안","트리스타나","이즈리얼","케이틀린","진","애쉬","바루스","징크스","코그모"]},{"nick":"Monsterrat","name":"장지환","age":23,"until":2017,"ovr":74,"salary":2000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["트위치","시비르","코그모","루시안","베인","칼리스타","징크스","트리스타나"]},{"nick":"Max","name":"정종빈","age":22,"until":2017,"ovr":86,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","블리츠크랭크","케넨","바드","탐 켄치","잔나","모르가나","노틸러스","사이온","벨코즈","카르마","미스 포츈"]},{"nick":"Luna","name":"장경호","age":23,"until":2017,"ovr":73,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","모르가나","바드","애니","룰루","나미","잔나","타릭"]},{"nick":"Vsta","name":"오효성","age":18,"until":2018,"ovr":67,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"SPT","contract":"2017~2018","injury":"정상","champs":["알리스타","쓰레쉬","레오나","노틸러스"]}]},{"name":"bbq Olivers","abbr":"BBQ","group":"쟁패조","fame":47,"fans":23000,"staff":[{"role":"1군 감독","nick":"iloveoov","name":"최연성","age":35,"until":2018,"ovr":86,"salary":30000,"salaryNote":null},{"role":"코치","nick":"oDin","name":"주영달","age":31,"until":2018,"ovr":87,"salary":50000,"salaryNote":null},{"role":"코치","nick":"Woong","name":"장건웅","age":28,"until":2017,"ovr":81,"salary":20000,"salaryNote":null},{"role":"코치","nick":"ActScene","name":"연형모","age":27,"until":2017,"ovr":78,"salary":10000,"salaryNote":null},{"role":"코치","nick":"MorNinG","name":"송창근","age":24,"until":2017,"ovr":75,"salary":5000,"salaryNote":null}],"players":[{"nick":"Huni","name":"허승훈","age":21,"until":2017,"ovr":95,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["럼블","리븐","헤카림","나르","리산드라","갱플랭크","에코","뽀삐","다리우스","트런들","피오라","잭스","쉔","마오카이","이렐리아","퀸"]},{"nick":"Hoya","name":"윤용호","age":18,"until":2017,"ovr":73,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["마오카이","나르","레넥톤","쉔","케넨","럼블","뽀삐","제이스","카르마"]},{"nick":"Flawless","name":"성연준","age":20,"until":2019,"ovr":87,"salary":15000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2017~2019","injury":"정상","champs":["리 신","엘리스","자르반 4세","렉사이","그라가스","니달리","그레이브즈"]},{"nick":"Bon0","name":"김기범","age":23,"until":2017,"ovr":85,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["올라프","자르반 4세","리 신","엘리스","렉사이","킨드레드","세주아니","트런들","그라가스"]},{"nick":"Kuma","name":"박현규","age":18,"until":2017,"ovr":63,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"3군","pos":"JGL","contract":"2017","injury":"정상","champs":["리 신","렉사이","올라프","니달리"]},{"nick":"Kuzan","name":"이성혁","age":21,"until":2017,"ovr":88,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2017","injury":"정상","champs":["오리아나","직스","신드라","리산드라","아지르","라이즈","아리","빅토르","카르마","르블랑","블라디미르","코르키","카시오페아"]},{"nick":"Pirean","name":"최준식","age":20,"until":2018,"ovr":82,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017~2018","injury":"정상","champs":["아지르","리산드라","오리아나","빅토르","코르키","르블랑","카르마","라이즈","신드라","트위스티드 페이트","말자하","카시오페아"]},{"nick":"Kramer","name":"하종훈","age":22,"until":2018,"ovr":93,"salary":50000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2016~2018","injury":"정상","champs":["베인","칼리스타","이즈리얼","시비르","루시안","징크스","케이틀린","트리스타나","진","애쉬","코르키","트위치"]},{"nick":"Prince","name":"이채환","age":18,"until":2017,"ovr":72,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2016~2017","injury":"정상","champs":["이즈리얼","시비르","루시안","징크스","케이틀린","애쉬","칼리스타"]},{"nick":"HuHi","name":"최재현","age":23,"until":2017,"ovr":85,"salary":20000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","모르가나","잔나","탐 켄치","바드","노틸러스","카르마","레오나"]},{"nick":"Execute","name":"이정훈","age":18,"until":2017,"ovr":72,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2016~2017","injury":"정상","champs":["쓰레쉬","알리스타","브라움","레오나","바드","탐 켄치","노틸러스","블리츠크랭크","트런들"]}]},{"name":"SANDBOX Gaming","abbr":"SB","group":"쟁패조","fame":44,"fans":19000,"staff":[{"role":"1군 감독","nick":"PanDa","name":"김기웅","age":27,"until":2017,"ovr":80,"salary":10000,"salaryNote":null},{"role":"코치","nick":"Captain","name":"장진영","age":23,"until":2017,"ovr":76,"salary":5000,"salaryNote":null},{"role":"CL 코치","nick":"Sally","name":"유의준","age":28,"until":2017,"ovr":79,"salary":7000,"salaryNote":null}],"players":[{"nick":"Summit","name":"박우태","age":20,"until":2017,"ovr":94,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"TOP","contract":"2016~2017","injury":"정상","champs":["제이스","나르","케넨","레넥톤","피오라","잭스","이렐리아","럼블","라이즈","블라디미르"]},{"nick":"LongPanda","name":"김윤재","age":27,"until":2017,"ovr":77,"salary":3000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"TOP","contract":"2017","injury":"정상","champs":["블라디미르","자르반 4세","말파이트","제이스","이렐리아","뽀삐","쉔"]},{"nick":"OnFleek","name":"김장겸","age":21,"until":2017,"ovr":93,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"JGL","contract":"2016~2017","injury":"정상","champs":["리 신","올라프","자르반 4세","세주아니","렉사이","신 짜오","바이","엘리스","그라가스","카직스","트런들"]},{"nick":"Juhan","name":"이주한","age":17,"until":2018,"ovr":65,"salary":10000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"JGL","contract":"2017~2018","injury":"정상","champs":["리 신","자르반 4세","마오카이","그라가스"]},{"nick":"Dove","name":"김재연","age":20,"until":2018,"ovr":93,"salary":40000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"MID","contract":"2016~2018","injury":"정상","champs":["오리아나","빅토르","아지르","코르키","리산드라","라이즈","르블랑","신드라","탈리야","트위스티드 페이트"]},{"nick":"HaeSeong","name":"해성호","age":18,"until":2017,"ovr":62,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"MID","contract":"2017","injury":"정상","champs":["아칼리","이렐리아","르블랑","신드라"]},{"nick":"Emperor","name":"김진현","age":24,"until":2017,"ovr":88,"salary":25000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"BOT","contract":"2017","injury":"정상","champs":["코르키","이즈리얼","케이틀린","루시안","시비르","칼리스타","애쉬","진","바루스","트리스타나"]},{"nick":"Clever","name":"문원희","age":18,"until":2017,"ovr":62,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"BOT","contract":"2017","injury":"정상","champs":["이즈리얼","루시안","시비르"]},{"nick":"PoohManDu","name":"이정현","age":27,"until":2017,"ovr":89,"salary":45000,"salaryNote":null,"nation":"대한민국","tier":"1군","pos":"SPT","contract":"2017","injury":"정상","champs":["룰루","블리츠크랭크","자이라","쓰레쉬","나미","소나","피들스틱","애니","알리스타","모르가나","탐 켄치","레오나","바드","브라움","카르마","질리언"]},{"nick":"Motive","name":"조세희","age":17,"until":2017,"ovr":63,"salary":5000,"salaryNote":null,"nation":"대한민국","tier":"2군","pos":"SPT","contract":"2017","injury":"정상","champs":["브라움","노틸러스","쓰레쉬","알리스타"]}]}];
+const POS = ["TOP", "JGL", "MID", "BOT", "SPT"];
+const POS_KO = { TOP: "탑", JGL: "정글", MID: "미드", BOT: "원딜", SPT: "서포터" };
+const TIERS = ["1군", "2군", "3군"];
+const TIER_KO = t => t;
+const GROUPS_ORDER = ["패왕조", "쟁패조"];
+const SIDE = { "패왕조": "s-red", "쟁패조": "s-blue" };
+// 팀 대표 색 [주색, 보조색]
+// 로고에서 확인: SKT GRF HLE NS JAG SSG DWG(2017–2020 로고) / 미확인 근사값: KT AF CJ NJL BBQ BRO SB / 가상 팀은 임의 지정
+const TEAM_COLORS = {
+  NJL: ["#E8452C", "#1C1C1C"], HDF: ["#3AA8E0", "#0F2B4C"], KT: ["#E30613", "#1C1C1C"], SKT: ["#E2012D", "#1C1C1C"],
+  SSG: ["#0B3346", "#8FA9B5"], C2S: ["#F2B705", "#1F2A44"], MGM: ["#D9431E", "#2B1A14"], WRX: ["#2F6BDB", "#0E1630"],
+  AF: ["#1E64D6", "#F5C400"], CJ: ["#F26B21", "#1B3A6B"], SP: ["#D63A6A", "#F2C14E"], NS: ["#D82020", "#C89040"],
+  HLE: ["#F3741B", "#BCBEC1"], BBQ: ["#8A9A1B", "#F5B700"], GRF: ["#E81820", "#1C1C1C"], JAG: ["#10A038", "#C8D010"],
+  WNS: ["#7B4BC4", "#F0C14B"], BRO: ["#00704A", "#E8D9A8"], SB: ["#FFC72C", "#1C1C1C"], DWG: ["#4F9AA3", "#5A5A5A"],
+};
+const lum = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+const teamVars = abbr => { const [a, b] = TEAM_COLORS[abbr] || ["#7a859c", "#d5dbe8"]; return `--team:${a};--team-2:${b};--on-team:${lum(a) > .35 ? "#141414" : "#ffffff"}`; };
+function paintPage(abbr) { document.documentElement.style.cssText = teamVars(abbr); }
+const SEASON = 2017; // 계약 만료가 이 해인 선수 = 만료 예정
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const gcls = v => v >= 95 ? "g95" : v >= 90 ? "g90" : v >= 85 ? "g85" : v >= 80 ? "g80" : "g0";
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const man = v => { if (v == null) return "-"; const e = Math.floor(v / 10000), m = v % 10000; return (e ? e + "억" : "") + (m ? (e ? " " : "") + m.toLocaleString() + "만" : "") || "0"; };
+
+const PLAYERS = [];
+DB.forEach((t, ti) => t.players.forEach((p, pi) => PLAYERS.push(Object.assign(p, { team: t.name, abbr: t.abbr, tgroup: t.group, ti, id: ti + "-" + pi }))));
+const byId = Object.fromEntries(PLAYERS.map(p => [p.id, p]));
+
+function teamCalc(t) {
+  const first = t.players.filter(p => p.tier === "1군");
+  const best = POS.map(pos => t.players.filter(p => p.pos === pos).sort((a, b) => b.ovr - a.ovr)[0]);
+  const starters = POS.map(pos => first.filter(p => p.pos === pos).sort((a, b) => b.ovr - a.ovr)[0] || null);
+  return {
+    firstAvg: avg(first.map(p => p.ovr)),
+    bestAvg: avg(best.filter(Boolean).map(p => p.ovr)),
+    best, starters,
+    startAvg: avg(starters.filter(Boolean).map(p => p.ovr)),
+    expiring: t.players.filter(p => p.until <= SEASON).length,
+    ageAvg: avg(t.players.map(p => p.age)),
+    payroll: t.players.reduce((s, p) => s + (p.salary || 0), 0),
+    staffPay: t.staff.reduce((s, x) => s + (x.salary || 0), 0),
+  };
+}
+const CALC = DB.map(teamCalc);
+
+document.getElementById("dbinfo").textContent = `${DB.length}개 팀, 선수 ${PLAYERS.length}명`;
+
+/* ---------- 상태 ---------- */
+let state = { view: "teams", team: 0 };
+try { const s = JSON.parse(localStorage.getItem("roster-db-ui") || "{}"); if (Number.isInteger(s.team) && DB[s.team]) state.team = s.team; } catch (e) {}
+const save = () => { try { localStorage.setItem("roster-db-ui", JSON.stringify({ team: state.team })); } catch (e) {} };
+
+function setView(v) {
+  state.view = v;
+  document.body.dataset.view = v;
+  ["teams", "players", "compare"].forEach(k => {
+    document.getElementById("view-" + k).hidden = k !== v;
+    document.getElementById("tab-" + k).setAttribute("aria-selected", k === v);
+  });
+  if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v);
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.view));
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["teams", "players", "compare"].includes(h)) setView(h); });
+
+const ptag = p => `<span class="ptag">${p}</span>`;
+const badge = v => `<span class="badge ${gcls(v)}">${v}</span>`;
+const gtag = g => `<span class="gtag ${SIDE[g]}">${g}</span>`;
+
+/* ---------- 팀 로스터 ---------- */
+function renderTeams(reveal) {
+  const t = DB[state.team], c = CALC[state.team];
+  const el = document.getElementById("view-teams");
+  const tierCount = TIERS.map(tr => t.players.filter(p => p.tier === tr).length);
+  const sides = GROUPS_ORDER.map(g => `<div class="side ${SIDE[g]}">
+      <h2>${g} <span>${DB.filter(x => x.group === g).length}팀</span></h2>
+      <div class="tiles" role="group" aria-label="${g} 팀 선택">${DB.map((x, i) => x.group === g ? `<button class="tile team-c" style="${teamVars(x.abbr)}" aria-pressed="${i === state.team}" data-ti="${i}" title="${esc(x.name)}"><b>${esc(x.abbr)}</b><span>${esc(x.name)}</span></button>` : "").join("")}</div>
+    </div>`).join("");
+
+  const slot = (p, i) => {
+    if (!p) return `<div class="slot vacant" style="--i:${i}"><div class="pos">${POS[i]}</div><p>1군 ${POS_KO[POS[i]]} 공석</p></div>`;
+    const exp = p.until <= SEASON;
+    return `<button class="slot" style="--i:${i}" data-pid="${p.id}" aria-label="${esc(p.nick)} 상세 보기">
+      <span class="pos">${p.pos}<small>${POS_KO[p.pos]}</small></span>
+      <span class="ovr ${gcls(p.ovr)}">${p.ovr}</span>
+      <span class="who"><span class="nick" style="display:block">${esc(p.nick)}</span><span class="name" style="display:block">${esc(p.name)} <span class="sub" style="font-weight:400">${p.age}세</span></span></span>
+      <dl class="facts"><dt>연봉</dt><dd>${man(p.salary)}</dd><dt>계약</dt><dd class="${exp ? "exp" : ""}">~${p.until}${exp ? " 만료" : ""}</dd></dl>
+    </button>`;
+  };
+
+  const starterIds = new Set(c.starters.filter(Boolean).map(p => p.id));
+  const bench = TIERS.map(tr => {
+    const ps = t.players.filter(p => p.tier === tr && !starterIds.has(p.id)).sort((a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos) || b.ovr - a.ovr);
+    if (!ps.length) return "";
+    return `<tr class="tier-row"><td colspan="6">${TIER_KO(tr)} ${ps.length}명</td></tr>` + ps.map(p => `<tr data-pid="${p.id}">
+      <td style="width:52px">${ptag(p.pos)}</td><td style="width:48px">${badge(p.ovr)}</td>
+      <td style="width:100%"><span class="pnick">${esc(p.nick)}</span> <span class="sub">${esc(p.name)}</span></td>
+      <td class="r sub">${p.age}세</td>
+      <td class="r ${p.until <= SEASON ? "exp-flag" : "sub"}">~${p.until}</td>
+      <td class="r">${man(p.salary)}</td></tr>`).join("");
+  }).join("");
+
+  const staff = t.staff.map(s => `<li>
+      <span class="role">${esc(s.role)}</span>
+      <span class="nm"><b>${esc(s.nick)}</b>${esc(s.name)}</span>
+      <span class="o num" title="OVR">${s.ovr ?? "-"}</span>
+      <span class="d">${s.age}세, ~${s.until} 계약, 연봉 ${man(s.salary)}${s.salaryNote ? ` (재계약 후 연봉 ${esc(s.salaryNote)})` : ""}</span>
+    </li>`).join("");
+
+  paintPage(t.abbr);
+  el.innerHTML = `<div class="${SIDE[t.group]} team-c" style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr);${teamVars(t.abbr)}">
+    <div class="sides">${sides}</div>
+    <div class="panel banner">
+      <span class="ghost" aria-hidden="true">${esc(t.abbr)}</span>
+      <div style="position:relative">
+        <div class="grp">${t.group}</div>
+        <h1><span class="emblem" aria-hidden="true">${esc(t.abbr)}</span>${esc(t.name)}</h1>
+        <div class="meta"><span>선수 ${t.players.length}명</span><span>1군 ${tierCount[0]}, 2군 ${tierCount[1]}, 3군 ${tierCount[2]}</span><span>평균 ${c.ageAvg.toFixed(1)}세</span></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="l">명성</div><div class="v">${t.fame}</div></div>
+        <div class="stat"><div class="l">팬</div><div class="v">${t.fans.toLocaleString()}<small>명</small></div></div>
+        <div class="stat"><div class="l">선수 연봉 합계</div><div class="v">${man(c.payroll)}</div></div>
+        <div class="stat"><div class="l">1군 평균 OVR</div><div class="v">${c.startAvg.toFixed(1)}</div></div>
+      </div>
+    </div>
+    <div>
+      <div class="lineup-head"><h2>1군 라인업</h2><span class="sub">포지션마다 1군 한 명</span></div>
+      <div class="lineup${reveal ? " reveal" : ""}">${c.starters.map(slot).join("")}</div>
+    </div>
+    <div class="below">
+      <div class="panel"><div class="box-h"><h3>2군 · 3군</h3><span class="sub">${SEASON}년 계약 만료 ${c.expiring}명</span></div>
+        <table class="bench"><tbody>${bench || `<tr><td class="sub" style="padding:16px">2군·3군 선수가 없습니다.</td></tr>`}</tbody></table></div>
+      <div class="panel"><div class="box-h"><h3>코칭스태프</h3><span class="sub">연봉 합계 ${man(c.staffPay)}</span></div>
+        <ul class="staff">${staff || `<li class="sub">등록된 코칭스태프가 없습니다.</li>`}</ul></div>
+    </div>
+  </div>`;
+  el.querySelectorAll(".tile").forEach(b => b.onclick = () => { state.team = +b.dataset.ti; save(); renderTeams(true); });
+}
+
+/* ---------- 전체 선수 ---------- */
+const F = { q: "", tgroup: "", team: "", pos: "", tier: "", until: "", group: "pos", sort: "ovr", dir: -1 };
+const COLS = [
+  { k: "ovr", l: "OVR", n: 1 }, { k: "nick", l: "선수" }, { k: "tgroup", l: "조" }, { k: "team", l: "팀" },
+  { k: "pos", l: "포지션" }, { k: "tier", l: "로스터" }, { k: "age", l: "나이", n: 1 }, { k: "until", l: "계약", n: 1 }, { k: "salary", l: "연봉", n: 1 },
+];
+const GROUPS = { none: "그룹 없음", pos: "포지션별", tgroup: "조별", team: "팀별", tier: "로스터 등급별", grade: "OVR 구간별", until: "계약 만료연도별", age: "나이대별" };
+const gradeName = v => v >= 95 ? "95 이상" : v >= 90 ? "90–94" : v >= 85 ? "85–89" : v >= 80 ? "80–84" : "79 이하";
+const ageName = a => a <= 18 ? "18세 이하" : a <= 21 ? "19–21세" : a <= 24 ? "22–24세" : "25세 이상";
+const groupKey = (p, g) => g === "tgroup" ? p.tgroup : g === "pos" ? p.pos : g === "team" ? p.team : g === "tier" ? p.tier : g === "grade" ? gradeName(p.ovr) : g === "until" ? `~${p.until}` : g === "age" ? ageName(p.age) : "";
+const groupOrder = g => g === "tgroup" ? GROUPS_ORDER : g === "pos" ? POS : g === "team" ? DB.map(t => t.name) : g === "tier" ? TIERS : g === "grade" ? ["95 이상", "90–94", "85–89", "80–84", "79 이하"] : g === "until" ? [...new Set(PLAYERS.map(p => "~" + p.until))].sort() : g === "age" ? ["18세 이하", "19–21세", "22–24세", "25세 이상"] : [""];
+const groupLabel = (g, k) => g === "pos" ? `${k} ${POS_KO[k]}` : g === "tier" ? TIER_KO(k) : k;
+
+function renderPlayersShell() {
+  const el = document.getElementById("view-players");
+  const opt = (arr, all) => `<option value="">${all}</option>` + arr.map(v => Array.isArray(v) ? v : [v, v]).map(v => `<option value="${esc(v[0])}">${esc(v[1])}</option>`).join("");
+  el.innerHTML = `<div class="panel">
+    <div class="filters">
+      <input type="search" id="f-q" placeholder="닉네임, 본명, 챔피언으로 찾기" aria-label="검색">
+      <select id="f-tgroup" aria-label="조">${opt(GROUPS_ORDER, "모든 조")}</select>
+      <select id="f-team" aria-label="팀"><option value="">모든 팀</option>${GROUPS_ORDER.map(g => `<optgroup label="${g}">${DB.filter(t => t.group === g).map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}</optgroup>`).join("")}</select>
+      <select id="f-pos" aria-label="포지션">${opt(POS.map(p => [p, `${p} ${POS_KO[p]}`]), "모든 포지션")}</select>
+      <select id="f-tier" aria-label="로스터 등급">${opt(TIERS.map(t => [t, TIER_KO(t)]), "모든 등급")}</select>
+      <select id="f-until" aria-label="계약 만료">${opt([...new Set(PLAYERS.map(p => p.until))].sort().map(y => [y, `~${y} 만료`]), "모든 계약")}</select>
+      <label>묶기 <select id="f-group">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === F.group ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <span class="count" id="f-count"></span>
+    </div>
+    <div class="tbl"><table><thead><tr>${COLS.map(c => `<th data-k="${c.k}" class="${c.n ? "n" : ""}">${c.l}</th>`).join("")}</tr></thead><tbody id="ptbody"></tbody></table></div>
+  </div>`;
+  ["q", "tgroup", "team", "pos", "tier", "until", "group"].forEach(k => {
+    const inp = document.getElementById("f-" + k);
+    inp.addEventListener("input", () => { F[k] = inp.value; renderPlayersBody(); });
+  });
+  el.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { const k = th.dataset.k; if (F.sort === k) F.dir *= -1; else { F.sort = k; F.dir = COLS.find(c => c.k === k).n ? -1 : 1; } renderPlayersBody(); });
+  renderPlayersBody();
+}
+function renderPlayersBody() {
+  const q = F.q.trim().toLowerCase();
+  const list = PLAYERS.filter(p =>
+    (!q || [p.nick, p.name, ...p.champs].some(s => s.toLowerCase().includes(q))) &&
+    (!F.tgroup || p.tgroup === F.tgroup) && (!F.team || p.team === F.team) && (!F.pos || p.pos === F.pos) &&
+    (!F.tier || p.tier === F.tier) && (!F.until || String(p.until) === F.until));
+  const k = F.sort;
+  const val = p => k === "pos" ? POS.indexOf(p.pos) : k === "tier" ? TIERS.indexOf(p.tier) : p[k];
+  list.sort((a, b) => { const x = val(a), y = val(b); return (typeof x === "string" ? x.localeCompare(y, "ko") : (x ?? 0) - (y ?? 0)) * F.dir || b.ovr - a.ovr; });
+  document.querySelectorAll("#view-players th[data-k]").forEach(th => th.setAttribute("aria-sort", th.dataset.k === k ? (F.dir < 0 ? "descending" : "ascending") : "none"));
+  document.getElementById("f-count").textContent = `${list.length}명`;
+  const row = p => `<tr data-pid="${p.id}">
+    <td>${badge(p.ovr)}</td>
+    <td><span class="pnick">${esc(p.nick)}</span> <span class="sub">${esc(p.name)}</span></td>
+    <td>${gtag(p.tgroup)}</td><td>${esc(p.team)}</td><td>${ptag(p.pos)}</td><td>${TIER_KO(p.tier)}</td>
+    <td class="n">${p.age}</td>
+    <td class="n ${p.until <= SEASON ? "exp-flag" : ""}">~${p.until}</td>
+    <td class="n">${man(p.salary)}</td></tr>`;
+  let html = "";
+  if (F.group === "none") html = list.map(row).join("");
+  else groupOrder(F.group).forEach(g => {
+    const ps = list.filter(p => groupKey(p, F.group) === g);
+    if (!ps.length) return;
+    html += `<tr class="grp"><td colspan="${COLS.length}">${esc(groupLabel(F.group, g))}<span class="sub" style="margin-left:10px;font-weight:400">${ps.length}명, 평균 OVR ${avg(ps.map(p => p.ovr)).toFixed(1)}</span></td></tr>` + ps.map(row).join("");
+  });
+  document.getElementById("ptbody").innerHTML = html || `<tr><td colspan="${COLS.length}" class="sub" style="padding:24px;cursor:default">조건에 맞는 선수가 없습니다. 필터를 하나씩 풀어 보세요.</td></tr>`;
+}
+
+/* ---------- 팀 비교 ---------- */
+const CF = { sort: "startAvg", dir: -1, group: "" };
+function renderCompare() {
+  const el = document.getElementById("view-compare");
+  const cols = [
+    { k: "name", l: "팀" }, { k: "startAvg", l: "1군 평균 OVR", n: 1, f: v => v.toFixed(1) },
+    ...POS.map(p => ({ k: "b_" + p, l: p, n: 1, heat: 1 })),
+    { k: "size", l: "선수", n: 1 }, { k: "expiring", l: SEASON + " 만료", n: 1 },
+    { k: "payroll", l: "연봉 합계", n: 1, f: man }, { k: "fame", l: "명성", n: 1 }, { k: "fans", l: "팬", n: 1, f: v => v.toLocaleString() },
+  ];
+  const rows = DB.map((t, i) => [t, i]).filter(([t]) => !CF.group || t.group === CF.group).map(([t, i]) => {
+    const c = CALC[i]; const r = { i, group: t.group, abbr: t.abbr, name: t.name, ...c, size: t.players.length, fame: t.fame, fans: t.fans };
+    POS.forEach((p, j) => { r["b_" + p] = c.starters[j]?.ovr ?? 0; r["bn_" + p] = c.starters[j]?.nick ?? "공석"; }); return r; });
+  rows.sort((a, b) => { const x = a[CF.sort], y = b[CF.sort]; return (typeof x === "string" ? x.localeCompare(y) : x - y) * CF.dir; });
+  el.innerHTML = `<div class="panel">
+    <div class="filters"><div class="seg" role="group" aria-label="조 선택">${["", ...GROUPS_ORDER].map(g => `<button class="${SIDE[g] || ""}" data-g="${g}" aria-pressed="${CF.group === g}">${g || "전체"}</button>`).join("")}</div>
+      <span class="sub">포지션 칸은 각 팀의 1군 선수입니다. 열 제목을 누르면 정렬하고, 행을 누르면 팀 로스터로 갑니다.</span></div>
+    <div class="tbl cmp"><table><thead><tr>${cols.map(c => `<th data-k="${c.k}" class="${c.n && !c.heat ? "n" : ""}" style="${c.heat ? "text-align:center" : ""}" aria-sort="${CF.sort === c.k ? (CF.dir < 0 ? "descending" : "ascending") : "none"}">${c.l}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-ti="${r.i}">${cols.map(c => {
+      if (c.k === "name") return `<td class="team ${SIDE[r.group]}" style="${teamVars(r.abbr)}"><b>${esc(r.abbr)}</b>${esc(r.name)}</td>`;
+      if (c.heat) { const p = c.k.slice(2); return `<td class="heat">${r[c.k] ? badge(r[c.k]) : `<span class="sub">-</span>`}<span class="sub">${esc(r["bn_" + p])}</span></td>`; }
+      return `<td class="n">${c.f ? c.f(r[c.k]) : r[c.k]}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+  el.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { const k = th.dataset.k; if (CF.sort === k) CF.dir *= -1; else { CF.sort = k; CF.dir = k === "name" ? 1 : -1; } renderCompare(); });
+  el.querySelectorAll(".seg button").forEach(b => b.onclick = () => { CF.group = b.dataset.g; renderCompare(); });
+  el.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { state.team = +tr.dataset.ti; save(); renderTeams(true); setView("teams"); window.scrollTo(0, 0); });
+}
+
+/* ---------- 선수 상세 ---------- */
+const drawer = document.getElementById("drawer"), scrim = document.getElementById("scrim");
+let lastFocus = null;
+function openPlayer(id) {
+  const p = byId[id]; if (!p) return;
+  lastFocus = document.activeElement;
+  drawer.className = "drawer team-c " + SIDE[p.tgroup];
+  drawer.style.cssText = teamVars(p.abbr);
+  const exp = p.until <= SEASON;
+  drawer.innerHTML = `<button class="x" id="dclose" aria-label="닫기">✕</button>
+    <div class="dh">
+      <span class="ovr ${gcls(p.ovr)}">${p.ovr}</span>
+      <span class="team">${esc(p.team)}</span>
+      <span class="nick">${esc(p.nick)}</span>
+      <span>${esc(p.name)} <span class="sub">${esc(p.nation || "")}</span></span>
+    </div>
+    <dl class="dl">
+      <div><dt>포지션</dt><dd>${p.pos} ${POS_KO[p.pos]}</dd></div>
+      <div><dt>로스터</dt><dd>${TIER_KO(p.tier)}</dd></div>
+      <div><dt>나이</dt><dd>${p.age}세</dd></div>
+      <div><dt>계약기간</dt><dd class="${exp ? "exp-flag" : ""}">${esc(p.contract)}${exp ? " (올해 만료)" : ""}</dd></div>
+      <div><dt>연봉</dt><dd>${man(p.salary)}${p.salaryNote ? `<span class="sub">재계약 후 연봉 ${esc(p.salaryNote)}</span>` : ""}</dd></div>
+      <div><dt>부상</dt><dd>${esc(p.injury)}</dd></div>
+    </dl>
+    <div class="champs"><h4>챔피언 숙련도 ${p.champs.length}개</h4><div class="chips">${p.champs.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div></div>`;
+  drawer.hidden = scrim.hidden = false;
+  document.getElementById("dclose").onclick = closePlayer;
+  document.getElementById("dclose").focus();
+}
+function closePlayer() { drawer.hidden = scrim.hidden = true; lastFocus?.focus?.(); }
+scrim.onclick = closePlayer;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !drawer.hidden) closePlayer(); });
+document.addEventListener("click", e => { const t = e.target.closest("[data-pid]"); if (t && !drawer.contains(t)) openPlayer(t.dataset.pid); });
+
+/* ---------- 시작 ---------- */
+renderTeams(true); renderPlayersShell(); renderCompare();
+setView(["teams", "players", "compare"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "teams");
+</script>
+</body>
+</html>
